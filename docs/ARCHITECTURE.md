@@ -25,7 +25,7 @@ same local HTML/preload with a different view and isolated session partition.
 | Window/view | Responsibility | Privileged access |
 | --- | --- | --- |
 | Pet/default | Transparent creature, gestures, drag and keyboard menu trigger | Care, narrow toggles and its own dragging |
-| `care` | Temporary fixed-scale eight-action upper arc | Care and narrow Stay/Roam/following toggles; no general settings/model writes or dragging |
+| `care` | Two pages of five fixed-scale choices | Named previews, care and narrow Stay/Roam/following toggles; no general settings/model writes or dragging |
 | `speech` | Non-focusable, click-through dialogue | Snapshot reads only |
 | `settings` | Companion choice, draft preview, preferences and model management | Validated general settings and model operations |
 
@@ -37,13 +37,19 @@ native getters to avoid destroyed-object races.
 
 The pet's native bounds and page zoom follow its 50%-150% setting. Care and speech
 use separate zoom-1 windows, not inverse-zoom text inside a larger pet frame.
-This keeps 44px care targets and readable dialogue without moving the creature
+This keeps 48-60px care targets and readable dialogue without moving the creature
 or permanently enlarging its input rectangle. Pure `src/shared/pet-ui.ts`
-calculates work-area-clamped popup bounds and the upper arc. Speech flips below a
+calculates work-area-clamped popup bounds and a reversible arc. Speech flips below a
 compact perch when room permits; only its local arrow anchor reaches the
 renderer, never global positions.
 
-Opening care suspends native travel and actual scene drawing. Blur/outside
+Opening care suspends native travel and ordinary scene drawing. Only the care
+window can send an allowlisted choice or reset. Main derives a normalized gaze
+direction from its actual popup bounds instead of exposing screen coordinates.
+The existing overlay draws a bounded pose transition (650ms, or 1.7s for a
+yawn) and settles again. Leave, page change and close clear the transient pose.
+Still and system reduced motion suppress previews. The label preference uses
+the existing Settings draft and defaults off for older saves. Blur/outside
 dismissal does not reclaim focus from another app; Escape requests pet focus.
 Closing resumes the interrupted hop clock rather than advancing it invisibly.
 Speech never takes focus, ignores mouse events, and hides on cancellation, Home
@@ -80,10 +86,22 @@ fresh gentle needs while preserving Home. Appearance colors are shared.
 
 The approved original cat retains its independent rig. Dog and panda compose
 `quadruped-model.ts`; octopus owns an independent eight-arm crawl.
-`companion-kit.ts` shares facial expressions, props, resource ownership and Home
-choreography. `soft-limb.ts` deforms continuous tapered surfaces in place rather
+`companion-kit.ts` shares facial expressions and resource ownership for the
+additional companions. `toy-kit.ts` builds one set of props and the hinged
+cottage per rig through its own mesh/material registration helpers, including
+the cat. The native Home clock drives the door, entry and goodbye without
+additional timers. `soft-limb.ts` deforms continuous tapered surfaces in place rather
 than creating meshes each frame. New species must implement the full interface
 and tests; no generic fallback silently claims support.
+
+`pet-sculpt.ts` deforms local meshes at construction, stores marking distances
+per vertex and blends the two palette colors in the physical material shader.
+`pet-eyes.ts` draws the eye layers on two lenses instead of separate nested
+meshes. `pet-lift.ts` adds local follow-through, not native position changes.
+The shared stage inset also factors into projected stride length. This retains
+immediate draft recoloring and independent poses without a GLB loader, exported
+rigs or runtime assets. The trade-off is maintaining shader integration with
+Three.js: check actual WebGL output when upgrading, not only geometry tests.
 
 `pet-scene.ts` owns camera, lighting, renderer and model disposal. Desktop and
 draft preview are separate scenes. Hidden views suspend drawing, the preview is

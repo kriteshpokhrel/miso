@@ -1,5 +1,58 @@
 # Prototype verification
 
+## Care Wheel, cottage and speech — Windows, 2026-12-23
+
+- 152 tests passed, plus typecheck and build. Development Electron and the
+  packaged Windows x64 `Miso.exe --smoke-test` completed with exit 0. The
+  packaged run includes the final roof light, chimney and Settings changes.
+- Native smoke checked both five-choice pages, zoom-1 targets, label bounds,
+  preview/reset, absence of care interactions during preview, unchanged pet
+  bounds, Escape dismissal, Stay/Roam, Follow and denial of overlay preview
+  requests. Checked Still suppression and a settled, pixel-stable overlay.
+- Inspected real WebGL Home entry, door closure and departure, companion Home
+  poses, 50% and 150% staged cottage frames, props and Settings. The packaged
+  Home sequence took 4.343 seconds after approach. Still hid immediately;
+  restore and paused needs passed. Speech samples included a 72-character
+  unbroken line, a compact perch and edge placement at 50% and 150%.
+  Review sheets combine app-window captures on solid backgrounds, not desktop
+  screenshots.
+- Local unsigned NSIS 1.0.2 used a packaging-only version override. Verified
+  x64 executable, ASAR version and matching main, preload, renderer, icon,
+  species and geometry files. Upgraded an existing per-user Windows 1.0.0
+  installation to 1.0.2. The registered version, executable (including its
+  custom icon) and ASAR matched the build; Miso relaunched and responded.
+  No clean install, signing, macOS,
+  assistive-technology session, physical display transition, sustained battery
+  measurement or live model inference was tested for this build.
+
+## Sculpted pets — Windows, 2026-12-23
+
+Compared with `adfe08682b800bae9563d999a6ca1e7055aad80b` using the same
+orthographic camera, default palette, idle time and 280 × 236 viewport.
+Three.js `renderer.info.render` counts for one visible idle character:
+
+| Pet | Draw calls, before → after | Triangles, before → after |
+| --- | ---: | ---: |
+| Cat | 37 → 25 | 31,932 → 18,342 |
+| Dog | 31 → 20 | 23,440 → 20,146 |
+| Panda | 33 → 22 | 25,504 → 18,762 |
+| Octopus | 58 → 39 | 25,168 → 19,394 |
+
+The new framing leaves a margin in all 448 sampled WebGL images (four pets,
+14 poses, eight render resolutions from 50% to 150%; alpha above 30/255).
+Light/dark composites and matched motion were inspected separately from native
+window behavior. Short synchronous pixel-readback timings varied across runs;
+lower geometry counts do not establish higher FPS or lower power consumption.
+
+`npm test` passed 147 tests, including blink timing, landing and reduced motion.
+Typecheck and build passed. The initial concurrent smoke run stalled after the
+idle capture. Running the built Electron app alone with `--smoke-test` passed
+`MISO_SPECIES` and `MISO_SMOKE`, including transparent output, care, gaze,
+settings previews, saves and Home. No installer, macOS, physical DPI transitions
+or sustained GPU/battery measurements were verified for this change.
+
+## Earlier prototype evidence
+
 Verified on Windows on 2026-11-17. This records local evidence, not a claim of production readiness.
 
 | Check | Result |

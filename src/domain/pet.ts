@@ -250,6 +250,7 @@ export function scriptedComment(
   frequency: CommentFrequency,
   now: number,
   random?: number,
+  previous?: string,
 ): string | null {
   if (
     pet.atHome ||
@@ -267,6 +268,7 @@ export function scriptedComment(
   const comments =
     pet.mood === 'irritated' && pet.reactionUntil > now
       ? lines.irritated
+      : pet.mood === 'mimicking' ? lines.mimicking
       : pet.hunger >= HUNGER_COMMENT_THRESHOLD
         ? lines.hungry
         : pet.energy <= 35
@@ -282,7 +284,7 @@ export function scriptedComment(
             Math.floor(Math.min(1, Math.max(0, random)) * comments.length),
           )
         : 0;
-  return comments[index] ?? null;
+  return comments[index] === previous ? comments[(index + 1) % comments.length] ?? null : comments[index] ?? null;
 }
 
 export function breakReminder(
@@ -307,5 +309,6 @@ export function breakReminder(
     return null;
   }
 
-  return 'A little stretch and a sip of water, lovely?';
+  const lines = getSpecies(pet.species).comments.break;
+  return lines[Math.floor(pet.lastBreakReminderAt / BREAK_REMINDER_INTERVAL_MS) % lines.length] ?? null;
 }

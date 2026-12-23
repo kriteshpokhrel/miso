@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CARE_CENTER_Y, CARE_HEIGHT, careOrbit, petUiBounds } from '../shared/pet-ui.js';
 
-test('eight full-size care targets fit an upper arc, including a narrow work area', () => {
-  for (const width of [430, 300]) {
-    const points = Array.from({ length: 8 }, (_, index) => careOrbit(index, 8, width));
+test('both five-button arcs fit narrow and short work areas with room for labels', () => {
+  for (const [width, height, below] of [[430, CARE_HEIGHT, false], [300, 165, true], [300, 190, false]] as const) {
+    const points = Array.from({ length: 5 }, (_, index) => careOrbit(index, width, below, height));
+    assert.equal(points[2]!.y > points[0]!.y, below);
     for (const point of points) {
       assert.ok(point.y <= CARE_CENTER_Y + 1e-8);
       assert.ok(point.x - 34 >= 0 && point.x + 34 <= width);
-      assert.ok(point.y - 22 >= 0 && point.y + 52 <= CARE_HEIGHT);
+      assert.ok(point.y - 32 >= 0 && point.y + 58 <= height);
     }
     for (let index = 1; index < points.length; index++) {
-      assert.ok(Math.hypot(points[index]!.x - points[index - 1]!.x, points[index]!.y - points[index - 1]!.y) >= 44);
+      assert.ok(Math.hypot(points[index]!.x - points[index - 1]!.x, points[index]!.y - points[index - 1]!.y) >= (width < 360 ? 48 : 60));
     }
   }
 });

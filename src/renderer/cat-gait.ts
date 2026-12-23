@@ -1,5 +1,7 @@
+import { STAGE_SCALE } from './pet-sculpt.js';
+
 export const WALK_YAW = 1.22;
-export const WALK_CYCLE_PIXELS = 0.6 * Math.sin(WALK_YAW) * 236 / 2.82;
+export const WALK_CYCLE_PIXELS = 0.6 * Math.sin(WALK_YAW) * 236 / 2.82 * STAGE_SCALE;
 
 export function walkBob(cycle: number): number {
   return (1 - Math.cos(cycle * Math.PI * 4)) / 2;

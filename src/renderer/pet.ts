@@ -46,17 +46,17 @@ if (view === 'settings') {
     };
     let updates = 0;
     const update = (snapshot: Awaited<ReturnType<typeof window.miso.getSnapshot>>): void => {
-      scene.setActive(!snapshot.careMenuOpen);
       move(snapshot.motion);
       scene.update(snapshot);
     };
     const unsubscribe = window.miso.onSnapshot(snapshot => { updates++; update(snapshot); });
     const stopLooking = window.miso.onAttention(value => scene.look(value));
+    const stopPreview = window.miso.onCarePreview(value => scene.preview(value));
     const stopMoving = window.miso.onMotion(move);
     void window.miso.getSnapshot().then(snapshot => { if (!updates) update(snapshot); }).catch(reason => {
       report(`Miso could not load its 3D state: ${reason instanceof Error ? reason.message : String(reason)}`);
     });
-    window.addEventListener('beforeunload', () => { unsubscribe(); stopLooking(); stopMoving(); scene.dispose(); }, { once: true });
+    window.addEventListener('beforeunload', () => { unsubscribe(); stopLooking(); stopPreview(); stopMoving(); scene.dispose(); }, { once: true });
   } catch (reason) {
     console.error('Miso 3D renderer failed:', reason);
     report(`Miso needs WebGL 2 graphics to appear. Check your graphics driver or hardware acceleration, then restart. ${reason instanceof Error ? reason.message : ''}`);

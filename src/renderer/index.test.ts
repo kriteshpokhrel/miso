@@ -70,7 +70,7 @@ function state(): Snapshot {
     model: { phase: 'not-installed', downloadedBytes: 0, totalBytes: 100 },
     modelInfo: { id: 'test', name: 'Test local model', sizeBytes: 100, license: 'Test license', licenseUrl: 'https://example.invalid/license', sourceUrl: 'https://example.invalid/model', resourceNote: 'Test resource disclosure' },
     comment: null, error: null, platform: 'win32', packaged: false, moving: false,
-    careMenuOpen: false, speechBelow: false, speechAnchor: 140,
+    careMenuOpen: false, careBelow: false, careKeyboard: false, speechBelow: false, speechAnchor: 140,
     attention: { x: 0, y: 0, nearby: false }, motion: { ...IDLE_MOTION }, systemReducedMotion: false, windowFollowing: 'Desktop',
   };
 }
@@ -99,6 +99,8 @@ function mount(overrides: Partial<MisoApi> = {}, settingsView: boolean | 'care' 
     care: async () => nextSnapshot,
     setSleeping: async () => nextSnapshot,
     setCareMenuOpen: async () => {},
+    previewCare: async () => {},
+    onCarePreview: () => () => {},
     setStayPut: async () => nextSnapshot,
     setFollowing: async () => nextSnapshot,
     goHome: async () => {},
@@ -415,23 +417,58 @@ test('pet requests a native menu without showing local controls or dismissing it
   assert.equal(ui.get('cat').attributes['aria-expanded'], 'false');
 });
 
+test('always-visible wheel labels remain a draft across snapshots until Save', async () => {
+  const ui = mount();
+  await settle();
+  ui.get('care-labels').checked = true;
+  ui.get('care-labels').dispatch('change');
+  ui.emit(state());
+  assert.equal(ui.calls.length, 0);
+  assert.equal(ui.get('care-labels').checked, true);
+  ui.get('settings-form').dispatch('submit');
+  await settle();
+  assert.equal(ui.calls[0]?.alwaysShowCareLabels, true);
+});
+
+test('wheel previews are reversible, never invoke actions and respect reduced motion', async () => {
+  const events: Array<string | null> = [];
+  const ui = mount({ previewCare: async value => { events.push(value); },
+    care: async () => { events.push('acted'); return state(); } }, 'care');
+  await settle();
+  const open = { ...state(), careMenuOpen: true };
+  ui.emit(open);
+  ui.get('care-feed').dispatch('pointerenter');
+  ui.get('care-feed').dispatch('pointerleave');
+  ui.get('care-more').dispatch('focus');
+  ui.get('care-more').dispatch('click', { detail: 0 });
+  assert.equal(ui.get('care-feed').hidden, true);
+  assert.equal(ui.get('care-stay').hidden, false);
+  ui.get('pet-menu').dispatch('keydown', { key: 'ArrowLeft' });
+  assert.equal(Control.active, ui.get('care-back'));
+  ui.get('care-back').dispatch('click', { detail: 0 });
+  assert.equal(Control.active, ui.get('care-sleep'));
+  ui.emit({ ...open, systemReducedMotion: true });
+  ui.get('care-play').dispatch('pointerenter');
+  assert.deepEqual(events, ['feed', null, 'more', null]);
+});
+
 test('care popup focuses its upper arc, executes care, and Escape requests native focus restoration', async () => {
   const actions: string[] = [];
   const requests: Array<[boolean, boolean | undefined]> = [];
   const ui = mount({ care: async action => { actions.push(action); return state(); },
     setCareMenuOpen: async (open, restore) => { requests.push([open, restore]); } }, 'care');
   await settle();
-  ui.emit({ ...state(), careMenuOpen: true });
+  ui.emit({ ...state(), careMenuOpen: true, careKeyboard: true });
   assert.equal(ui.get('pet-menu').hidden, false);
-  assert.equal(ui.get('care-feed').focused, true);
+  assert.equal(ui.get('care-sleep').focused, true);
   ui.get('care-feed').dispatch('click');
   await settle();
   assert.deepEqual(actions, ['feed']);
   assert.equal(ui.get('pet-menu').hidden, true);
-  ui.emit({ ...state(), careMenuOpen: true });
-  assert.equal(ui.get('care-feed').focused, true);
+  ui.emit({ ...state(), careMenuOpen: true, careKeyboard: true });
+  assert.equal(ui.get('care-sleep').focused, true);
   ui.get('pet-menu').dispatch('keydown', { key: 'ArrowRight' });
-  assert.equal(ui.get('care-pet').focused, true);
+  assert.equal(ui.get('care-feed').focused, true);
   ui.get('pet-menu').dispatch('keydown', { key: 'Escape' });
   assert.equal(ui.get('pet-menu').hidden, true);
   assert.deepEqual(requests.at(-1), [false, true]);
@@ -505,7 +542,7 @@ test('native dismissal allows the next right-click to reopen and open care block
   assert.deepEqual(requests, [true, true]);
 });
 
-test('care restores scritches, stateful roam and following using scoped APIs instead of saving settings', async () => {
+test('wheel offers petting, stateful roam and following using scoped APIs instead of saving settings', async () => {
   const stays: boolean[] = [];
   const follows: boolean[] = [];
   const actions: string[] = [];
@@ -517,7 +554,7 @@ test('care restores scritches, stateful roam and following using scoped APIs ins
   await settle();
   const open = { ...state(), careMenuOpen: true };
   ui.emit(open);
-  assert.equal(ui.get('pet-action-label').textContent, 'Scritches');
+  assert.equal(ui.get('pet-action-label').textContent, 'Pet');
   ui.get('care-pet').dispatch('click');
   await settle();
   assert.deepEqual(actions, ['pet']);
@@ -537,7 +574,7 @@ test('care restores scritches, stateful roam and following using scoped APIs ins
   await settle();
   assert.deepEqual(follows, [false]);
   ui.emit({ ...open, pet: { ...open.pet, species: 'octopus' } });
-  assert.equal(ui.get('pet-action-label').textContent, 'Pats');
+  assert.equal(ui.get('pet-action-label').textContent, 'Pet');
   assert.equal(ui.calls.length, 0);
   assert.equal(ui.get('speech').hidden, true);
 });

@@ -3,10 +3,71 @@ import test from 'node:test';
 import { Box3, Mesh, type Object3D } from 'three';
 import { createPetModel } from './pet-models.js';
 import type { CharacterPose } from './pet-model.js';
+import { blinkClosure } from './pet-eyes.js';
 
 const idle: CharacterPose = { mood: 'idle', moving: false, speaking: false, reducedMotion: false,
   attention: { x: 0, y: 0, nearby: false } };
 const companions = ['dog', 'panda', 'octopus'] as const;
+
+test('all cottage doors open before entry and close for the goodbye, with no puff in Still', () => {
+  for (const species of ['cat', ...companions] as const) {
+    const model = createPetModel(species);
+    try {
+      const door = find(model.root, 'cottage-door');
+      const goodbye = find(model.root, 'goodbye');
+      const motion = { state: 'home-entering' as const, progress: 0.45, direction: 1 as const, speed: 0 };
+      model.pose({ ...idle, motion }, 1);
+      assert.ok(door.rotation.y > Math.PI / 2);
+      const leaving = { ...motion, state: 'home-leaving' as const, progress: 0.2 };
+      model.pose({ ...idle, motion: leaving }, 2);
+      assert.equal(door.rotation.y, 0);
+      assert.equal(goodbye.visible, true);
+      model.pose({ ...idle, motion: leaving, reducedMotion: true }, 3);
+      assert.equal(goodbye.visible, false);
+      model.pose(idle, 4);
+      assert.equal(model.diagnostics().homeVisible, false);
+    } finally { model.dispose(); }
+  }
+});
+
+test('blinks include a double take, with a slower opening than closing', () => {
+  const closures = Array.from({ length: 1900 }, (_, frame) => blinkClosure(frame / 100));
+  const starts = closures.flatMap((value, i) => value > 0 && closures[i - 1] === 0 ? [i] : []);
+  assert.ok(starts.some((start, i) => i > 0 && start - starts[i - 1]! < 50));
+  assert.ok(starts.some((start, i) => i > 0 && start - starts[i - 1]! > 300));
+  for (const start of starts) {
+    const closed = closures.indexOf(1, start);
+    const open = closures.indexOf(0, closed);
+    assert.ok(closed > start && open - closed > closed - start);
+  }
+});
+
+test('pickup removes contact, landing settles, and still mode suppresses the blink and follow-through', () => {
+  for (const species of ['cat', ...companions] as const) {
+    const model = createPetModel(species);
+    try {
+      const shadow = find(model.root, 'contact-shadow');
+      const eye = find(model.root, 'eye-left');
+      const head = eye.parent!;
+      const held = { ...idle, motion: { state: 'dragging' as const, direction: 1 as const, speed: 0, progress: 0 } };
+      for (let i = 0; i < 30; i++) model.pose(held, i / 30);
+      assert.equal(shadow.visible, false);
+      for (let i = 0; i < 4; i++) model.pose(idle, 1 + i / 30);
+      assert.equal(shadow.visible, true);
+      const low = head.position.y;
+      for (let i = 0; i < 30; i++) model.pose(idle, 1.2 + i / 30);
+      assert.ok(head.position.y > low + 0.035, species);
+      model.pose(idle, 2.82);
+      assert.equal(eye.visible, false);
+      model.pose({ ...held, reducedMotion: true }, 2.82);
+      assert.equal(eye.visible, true);
+      model.pose({ ...idle, reducedMotion: true }, 3);
+      const still = head.position.y;
+      model.pose({ ...idle, reducedMotion: true }, 12);
+      assert.equal(head.position.y, still);
+    } finally { model.dispose(); }
+  }
+});
 function find(root: Object3D, name: string): Object3D {
   const found = root.getObjectByName(name);
   assert.ok(found, `Missing ${name}`);

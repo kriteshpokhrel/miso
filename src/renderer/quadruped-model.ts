@@ -2,33 +2,24 @@ import * as THREE from 'three';
 import { createCompanionKit } from './companion-kit.js';
 import { SoftLimb } from './soft-limb.js';
 import { legJoint, pawStep, walkBob, WALK_CYCLE_PIXELS } from './cat-gait.js';
-import type { CharacterPose, PetModel } from './pet-model.js';
+import { poseCareHead, type CharacterPose, type PetModel } from './pet-model.js';
+import { DEFAULT_SETTINGS } from '../shared/contracts.js';
 
 export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
-  const kit = createCompanionKit();
+  const kit = createCompanionKit(species);
   const panda = species === 'panda';
-  const body = kit.oval(kit.character, kit.fur, [0, 0.77, 0], panda ? [0.65, 0.7, 0.5] : [0.54, 0.68, 0.45]);
+  const body = kit.coat.surface(kit.character, 'body');
+  body.position.y = 0.77;
   body.name = 'body';
-  const belly = kit.oval(kit.character, kit.accent, [0, 0.7, 0.39], [0.38, 0.46, 0.13]);
   const head = new THREE.Group();
   head.name = 'head';
   head.position.set(0, 1.65, 0.06);
   kit.character.add(head);
-  kit.oval(head, kit.fur, [0, 0, 0], panda ? [0.84, 0.73, 0.59] : [0.75, 0.67, 0.55]);
-  if (panda) for (const side of [-1, 1]) {
-    const patch = kit.oval(head, kit.ink, [side * 0.32, 0.02, 0.46], [0.285, 0.33, 0.17]);
-    patch.rotation.z = side * -0.27;
-  }
-  const face = kit.face(head, 0.31, panda ? 0.59 : 0.49, panda ? 0.87 : 1);
-  const muzzle = kit.oval(head, kit.accent, [0, -0.255, 0.5], panda ? [0.23, 0.17, 0.16] : [0.33, 0.2, 0.29]);
-  const nose = kit.oval(head, kit.ink, [0, -0.2, panda ? 0.67 : 0.79], [0.1, 0.066, 0.061]);
-  muzzle.renderOrder = 0;
-  nose.renderOrder = 1;
-  if (!panda) {
-    face.mouth.position.z = 0.8;
-    face.smile.position.z = 0.22;
-    face.frown.position.z = 0.22;
-  }
+  const skull = kit.coat.surface(head, 'head');
+  if (panda) skull.scale.set(0.89, 0.75, 0.59);
+  else skull.scale.set(0.777, 0.7, 0.55);
+  const face = kit.face(head, panda ? 0.346 : 0.332, panda ? 0.55 : 0.535, panda ? 0.86 : 1, panda ? 0.684 : 0.758);
+  kit.oval(head, kit.ink, [0, -0.214, panda ? 0.71 : 0.79], [panda ? 0.088 : 0.121, 0.072, 0.063]);
   const ears = [-1, 1].map(side => {
     const pivot = new THREE.Group();
     pivot.position.set(side * (panda ? 0.6 : 0.64), panda ? 0.55 : 0.35, -0.04);
@@ -37,8 +28,10 @@ export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
       kit.oval(pivot, kit.ink, [0, 0, 0], [0.24, 0.25, 0.16]);
       kit.oval(pivot, kit.accent, [0, 0, 0.15], [0.125, 0.14, 0.035]);
     } else {
-      kit.oval(pivot, kit.accent, [side * 0.055, -0.33, 0], [0.22, 0.47, 0.17]);
-      kit.oval(pivot, kit.pink, [side * 0.055, -0.35, 0.15], [0.115, 0.3, 0.028]);
+      const flap = kit.coat.surface(pivot, 'ear');
+      flap.position.set(side * 0.08, -0.27, 0.17);
+      flap.scale.set(0.235, 0.51, 0.195);
+      flap.rotation.x = -0.26;
     }
     return pivot;
   });
@@ -46,7 +39,12 @@ export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
   tail.position.set(0, 0.5, -0.39);
   kit.character.add(tail);
   if (panda) kit.oval(tail, kit.accent, [0, 0, 0], [0.18, 0.18, 0.18]);
-  else kit.line(tail, kit.fur, [[0, 0, 0], [0, 0.25, -0.28], [0, 0.55, -0.35], [0, 0.69, -0.16]], 0.095);
+  else {
+    const tuft = new SoftLimb([new THREE.Vector3(), new THREE.Vector3(0, 0.22, -0.33),
+      new THREE.Vector3(0, 0.54, -0.39), new THREE.Vector3(0, 0.75, -0.23), new THREE.Vector3(0, 0.79, -0.12)],
+      [0.114, 0.135, 0.14, 0.094, 0.006], 24);
+    kit.mesh(tuft.geometry, kit.fur, tail);
+  }
 
   const legs = Array.from({ length: 4 }, (_, index) => {
     const side = index % 2 ? 1 : -1;
@@ -61,33 +59,42 @@ export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
     paw.name = `paw-${index}`;
     return { points, skin, paw, side, front, offset: [0, 0.5, 0.75, 0.25][index]! };
   });
+  kit.setAppearance(DEFAULT_SETTINGS);
   let cycle = 0;
   function pose(state: CharacterPose, elapsed: number, delta = 1 / 30): void {
     const frame = kit.update(state, elapsed, delta);
     const { time, walk, sleep, eat, rest, compression } = frame;
     if (frame.walking) cycle += frame.dt * (frame.home ? 120 : frame.movement.speed) / WALK_CYCLE_PIXELS;
-    const bob = frame.walking ? walkBob(cycle) * 0.009 : 0;
+    const bob = frame.walking ? walkBob(cycle) * (panda ? 0.014 : 0.009) : 0;
+    const sway = panda ? Math.sin(time * 1.18) * 0.032 * (1 - sleep) * (1 - walk) : 0;
     const breath = Math.sin(time * (panda ? 1.7 : 2.2)) * (0.008 - walk * 0.005);
     const leap = frame.movement.state === 'hopping' ? Math.sin(frame.movement.progress * Math.PI) : 0;
-    body.position.set(-sleep * 0.22, 0.77 + walk * 0.12 - sleep * 0.37 - rest * 0.055 + breath + bob - compression * 0.05, -walk * 0.12);
-    body.scale.set((panda ? 0.65 : 0.54) - walk * 0.09 + sleep * 0.14,
+    body.position.set(sway - sleep * 0.22, 0.77 + walk * 0.12 - sleep * 0.37 - rest * 0.055 + breath + bob - compression * 0.05, -walk * 0.12);
+    body.scale.set((panda ? 0.705 : 0.54) - walk * 0.09 + sleep * 0.14,
       (panda ? 0.7 : 0.68) - walk * 0.22 - sleep * 0.33 - compression * 0.08, 0.5 + walk * 0.27 + sleep * 0.1);
-    belly.position.set(body.position.x, body.position.y - 0.06, body.position.z + 0.4 + walk * 0.14);
-    belly.scale.set(0.38, 0.46 - walk * 0.14 - sleep * 0.21, 0.13);
-    head.position.set(sleep * 0.51, 1.65 - walk * 0.14 - sleep * 0.93 - rest * 0.08 - eat * 0.55 + breath + bob * 0.5 - compression * 0.12,
+    head.position.set(sleep * 0.51 + sway * 1.4, 1.65 - walk * 0.14 - sleep * 0.93 - rest * 0.08 - eat * 0.55 + breath + bob * 0.5 - compression * 0.12,
       0.06 + walk * 0.43 + eat * 0.24 + sleep * 0.18);
     head.scale.setScalar(1 - walk * 0.12 - sleep * 0.15);
     head.rotation.set(frame.lookY * 0.22 + eat * (0.58 + Math.sin(time * 6) * 0.025),
       frame.lookX * 0.48, -sleep * 0.25 + (state.mood === 'irritated' ? -0.07 : 0));
-    face.pose(state, time, frame.lookX, frame.lookY);
+    head.position.y += frame.carried * 0.08 - frame.affection * 0.09;
+    head.rotation.z += frame.affection * Math.sin(time * (panda ? 1.65 : 3.4)) * 0.15 + sway;
+    if (frame.typing) head.rotation.x += 0.14 + Math.sin(time * 3) * 0.025;
+    poseCareHead(head, state);
+    face.pose(state, time, frame.lookX, frame.lookY, frame.ease);
     for (let index = 0; index < ears.length; index++) {
       const side = index === 0 ? -1 : 1;
-      ears[index]!.rotation.z = side * (panda ? 0.1 : 0.15 + Math.sin(time * 4) * walk * 0.035)
-        + (frame.falling ? side * 0.3 : 0);
-      ears[index]!.rotation.x = panda ? 0 : Math.sin(time * 5) * walk * 0.08 - leap * 0.22;
+      const ear = ears[index]!;
+      const swing = Math.sin(cycle * Math.PI * 4 + side * 0.34) * walk;
+      const spread = panda ? 0.1 : 0.14 + swing * 0.105 + compression * 0.28 + frame.affection * 0.17;
+      ear.rotation.z += (side * (spread + (frame.falling ? 0.3 : 0)) - ear.rotation.z) * frame.ease;
+      const lag = -swing * 0.15 - leap * 0.32 - head.rotation.x * 0.57 + frame.carried * 0.13;
+      if (!panda) ear.rotation.x += (lag - ear.rotation.x) * frame.ease;
     }
     tail.position.set(0, 0.5 + walk * 0.2 - sleep * 0.25, -0.39 - walk * 0.4);
-    tail.rotation.y = Math.sin(time * (state.mood === 'purring' ? 10 : 4)) * (panda ? 0.1 : state.mood === 'irritated' ? 0.1 : 0.5);
+    tail.rotation.y = panda ? 0 : (1 - walk) * -1.13 + Math.sin(time * (state.mood === 'purring' ? 10 : 4)) * (0.09 + frame.affection * 0.42) * (1 - sleep);
+    tail.rotation.z = panda ? 0 : -1.15 * (1 - walk) * (1 - sleep);
+    if (!panda) tail.position.x = 0.35 * (1 - walk) - sleep * 0.88;
     tail.rotation.x = sleep * 0.7;
     for (const leg of legs) {
       const step = pawStep(cycle + leg.offset);
@@ -95,19 +102,22 @@ export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
       const lift = frame.walking ? step.lift : 0;
       const reach = leg.front && (frame.typing || state.mood === 'playing' || frame.falling || frame.flight);
       const tapping = frame.typing ? Math.sin(time * 13 + leg.side * Math.PI / 2) * 0.035 : 0;
-      const x = leg.side * (0.34 - sleep * 0.14 + (frame.falling ? 0.36 : 0));
+      const x = leg.side * ((panda ? 0.44 : 0.34) - sleep * 0.14 + (frame.falling ? 0.36 : 0)
+        - (frame.typing && leg.front ? 0.13 : 0));
       const y = 0.13 + lift + (reach ? frame.falling ? 0.85 : frame.flight ? 0.28 : frame.typing ? 0.18 + tapping : Math.max(0, Math.sin(time * 3 + leg.offset)) * 0.25 : 0)
-        + (frame.airborne && !leg.front ? 0.15 : 0);
-      const z = (leg.front ? 0.45 : -0.35) + forward + (frame.typing && leg.front ? 0.45 : 0)
+        + (frame.airborne && !leg.front ? 0.15 : 0) + (leg.front ? frame.carried * 0.066 : 0);
+      const z = (leg.front ? 0.45 : -0.35) + forward + (frame.typing && leg.front ? 0.36 : 0)
         + (frame.flight && leg.front ? 0.24 : 0) + sleep * (leg.front ? 0.01 : 0.18);
       leg.paw.position.set(x, y, z);
       const hipY = 0.75 - sleep * 0.35 + bob - compression * 0.08;
       const hipZ = leg.front ? 0.32 : -0.35;
       const joint = legJoint(hipY, hipZ, y, z, leg.front ? 1 : -1);
       leg.points[0]!.set(leg.side * 0.22 - sleep * 0.16, 0.98 - sleep * 0.52, leg.front ? 0.22 : -0.3);
-      leg.points[1]!.set(leg.side * 0.3, hipY + 0.08, hipZ);
-      leg.points[2]!.set(leg.side * 0.34, hipY, hipZ);
-      leg.points[3]!.set((x + leg.side * 0.34) / 2, joint.y, joint.z);
+      const shoulder = leg.side * (panda ? 0.5 : 0.34);
+      leg.points[1]!.set(shoulder * 0.9, hipY + 0.1, hipZ * 0.86);
+      leg.points[2]!.set(shoulder, hipY, hipZ);
+      const elbow = leg.front && !reach ? THREE.MathUtils.lerp(0.47, joint.z, walk + sleep) : joint.z;
+      leg.points[3]!.set((x + shoulder) / 2, joint.y, elbow);
       leg.points[4]!.copy(leg.paw.position).y += 0.035;
       leg.skin.update();
     }

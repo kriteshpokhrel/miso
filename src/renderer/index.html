@@ -3,7 +3,7 @@
 THESIS: A little companion, not another dashboard. The cat owns the desktop; settings stay practical.
 OWN-WORLD: Sage paper, slate ink, sculpted lilac fur, an apricot ear and glossy violet eyes beside crisp system controls.
 STORY: Meet Miso, offer a little care, then choose how quietly they keep you company. Local AI is an explicit extra.
-FIRST VIEWPORT: Only a full-bodied pet on a transparent stage, with independent readable speech and an eight-action upper care arc. Settings use quiet sidebar selection, a compact coat editor and opt-in app checkboxes.
+FIRST VIEWPORT: A full-bodied pet on a transparent stage, independent speech and a two-page Care Wheel. Settings use quiet sidebar selection, a compact coat editor and opt-in app checkboxes.
 FORM: Approved compact utility sheet and original real-time 3D character; user-pinned direction, no borrowed mascot.
 -->
 <html lang="en">
@@ -26,22 +26,69 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
       <p id="pet-render-error" class="pet-error" role="alert" hidden></p>
     </main>
     <main id="care-view" hidden aria-label="Miso care">
-      <nav id="pet-menu" class="pet-orbit" role="menu" aria-label="Care for Miso" hidden>
-        <button id="care-feed" type="button" role="menuitem" aria-label="Feed Miso" title="Feed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h18l-3 8H6zM8 7l1-3m6 3 1-3M2 20h20"/></svg><span>Feed</span></button>
-        <button id="care-pet" type="button" role="menuitem" aria-label="Give Miso scritches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-4a2 2 0 0 1 4 0v8c0 4-2 7-6 7h-2c-2 0-3-1-4-3l-5-6a2 2 0 0 1 3-3l2 2"/></svg><span id="pet-action-label">Scritches</span></button>
-        <button id="care-play" type="button" role="menuitem" aria-label="Play with Miso" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5 6c9 0 13 5 13 12M4 16c3-7 9-11 15-10M8 21c-1-8 3-14 8-17"/></svg><span>Play</span></button>
-        <button id="care-sleep" type="button" role="menuitem" aria-label="Let Miso sleep" title="Sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11ZM16 3h5l-5 5h5"/></svg><span id="sleep-action-label">Sleep</span></button>
-        <button id="care-stay" type="button" role="menuitem" aria-label="Keep Miso here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7 7-14a7 7 0 0 0-14 0c0 7 7 14 7 14Z"/><circle cx="12" cy="8" r="2"/></svg><span id="stay-action-label">Stay</span></button>
-        <button id="care-follow" type="button" role="menuitemcheckbox" aria-checked="false" aria-label="Follow the active window"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M3 8h18m-12 5h7m-3-3 3 3-3 3"/></svg><span>Follow</span></button>
-        <button id="care-home" type="button" role="menuitem" aria-label="Send Miso home" title="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 11 10-9 10 9M5 9v12h14V9M9 21v-8h6v8"/></svg><span>Home</span></button>
-        <button id="care-settings" type="button" role="menuitem" aria-label="Open Miso settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-2h4l1 2 3 2 3 1v4l-2 2 1 3-1 3-3 1-2 3h-4l-2-3-3-1-1-3 1-3-2-2V6l3-1z" transform="translate(1 1) scale(.9)"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
+      <nav id="pet-menu" class="pet-orbit" role="menu" aria-label="Care for Miso" tabindex="-1" hidden>
+        <button id="care-sleep" type="button" role="menuitem" aria-label="Let Miso sleep">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <g class="moon"><path fill="#ffda83" d="M19 6C3 8 1 31 17 37c10 4 20-2 22-12C25 32 14 19 19 6Z"/>
+              <path d="M11 23q2 3 5 1m12-18 1.8 5L35 13l-5.2 1.8L28 20l-2-5.2-5-1.8 5-2Z" fill="#fff9db"/>
+              <path stroke="#fff4be" d="M14 12q-4 4-4 8"/></g>
+            <g class="sun"><path d="M22 3v4m0 30v4M3 22h4m30 0h4M9 9l3 3m20 20 3 3M9 35l3-3m20-20 3-3"/>
+              <circle cx="22" cy="22" r="11" fill="#ffd570"/><path d="M17 21v1m10-1v1m-7 3q2 3 4 0"/></g>
+          </svg><span id="sleep-action-label">Sleep</span>
+        </button>
+        <button id="care-feed" type="button" role="menuitem" aria-label="Feed Miso">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <g class="kitten"><path fill="#8fd5db" d="M12 17 5 11v13l7-4q12 9 24-4-12-13-24 1Z"/><path d="M24 11q-5 6 0 12m5-8v1"/></g>
+            <path class="dog" fill="#fff9dd" d="M10 15a4 4 0 1 1 6-5l12 5a4 4 0 1 1 5 5 4 4 0 1 1-6 4l-13-6a4 4 0 1 1-4-3Z"/>
+            <g class="panda"><path fill="#96cb74" d="m16 23 6-18 5 2-5 17ZM21 19Q8 20 8 9q12 0 13 10Zm4-3q4-10 13-8-1 10-13 8Z"/><path d="m19 13 5 2"/></g>
+            <g class="octopus"><path fill="#ff9584" d="M10 22C5 6 29 0 33 14c2 8-8 11-13 5q7-2 4-5c-4-5-9 3-8 8Z"/><path d="m14 10 4 4m4-7 1 5m5 2h1"/></g>
+            <path fill="#ed8055" d="M5 22h34l-4 11q-1 3-5 3H14q-4 0-5-3Z"/>
+            <rect x="4" y="20" width="36" height="5" rx="2.5" fill="#ffc08e"/>
+            <path stroke="#ffddae" d="M13 29l1 3m6-2h5"/>
+          </svg><span>Feed</span>
+        </button>
+        <button id="care-play" type="button" role="menuitem" aria-label="Play with Miso">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <g class="kitten"><path d="M22 35q17-1 13 3t6-1"/><circle cx="20" cy="21" r="15" fill="#f391ac"/>
+              <path d="M6 16q13 1 21 18M9 11q15 2 22 20M15 7q9 0 18 13M6 26l8-6m-4 12 9-8m-4 11 7-6M29 9q5 8-3 11" stroke="#a74d70"/>
+              <path stroke="#ffe1e9" d="M10 14q5 1 8 3"/></g>
+            <g class="dog"><circle cx="22" cy="22" r="16" fill="#bbdb69"/><path d="M8 16q20 4 16 21M19 7q-2 14 18 17" stroke="#fffada" stroke-width="3"/></g>
+            <g class="panda" transform="rotate(-27 22 22)"><rect x="5" y="12" width="34" height="20" rx="9" fill="#65bda9"/><ellipse cx="30" cy="22" rx="8" ry="10" fill="#ffdb87"/><circle cx="30" cy="22" r="3" fill="#fff9e8"/><path d="M10 17h10" stroke="#bff7df"/></g>
+            <g class="octopus"><circle cx="18" cy="25" r="13" fill="#85ceef"/><circle cx="32" cy="10" r="6" fill="#ddc6fb"/><path d="M10 23q1-5 6-6m14-7 1-2m-8 24 2-2" stroke="white" stroke-width="3"/></g>
+          </svg><span>Play</span>
+        </button>
+        <button id="care-pet" type="button" role="menuitem" aria-label="Pet Miso">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <path fill="#ef7187" d="M22 38C14 32 4 24 4 15 4 5 17 3 22 12 27 3 40 5 40 15c0 9-10 17-18 23Z"/>
+            <g fill="#fff4df" stroke="none"><ellipse cx="16" cy="20" rx="2" ry="2.7"/><ellipse cx="22" cy="17" rx="2.3" ry="3"/><ellipse cx="28" cy="20" rx="2" ry="2.7"/><path d="M17 27q5-11 10 0c1 5-3 2-5 2s-6 3-5-2Z"/></g>
+            <path stroke="#ffc7ca" d="M9 15q1-4 5-4"/>
+          </svg><span id="pet-action-label">Pet</span>
+        </button>
+        <button id="care-more" type="button" role="menuitem" aria-label="More options">
+          <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="10" cy="22" r="4" fill="#ed997b"/><circle cx="22" cy="22" r="4" fill="#9b88c4"/><circle cx="34" cy="22" r="4" fill="#73b69e"/></svg><span>More</span>
+        </button>
+        <button id="care-stay" type="button" role="menuitem" aria-label="Keep Miso here" hidden>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><ellipse cx="22" cy="36" rx="12" ry="3" fill="#fff4dc"/><path fill="#9e87db" d="M22 35S9 25 9 17a13 13 0 0 1 26 0c0 8-13 18-13 18Z"/><circle cx="22" cy="17" r="5" fill="#fff7ed"/></svg><span id="stay-action-label">Stay</span>
+        </button>
+        <button id="care-follow" type="button" role="menuitemcheckbox" aria-checked="false" aria-label="Follow the active window" hidden>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="4" y="7" width="32" height="26" rx="5" fill="#fffaf0"/><path d="M4 15h32M10 11h1m4 0h1"/><path d="m19 19 19 7-7 3 4 7-5 3-4-8-5 6Z" fill="#6bc1ac"/></svg><span>Follow</span>
+        </button>
+        <button id="care-home" type="button" role="menuitem" aria-label="Send Miso home" hidden>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><path fill="#fff1cd" d="M8 20 22 8l14 12v17H8Z"/><path fill="#f18f76" d="m3 19 16-14q3-2 6 0l16 14-4 5L22 11 7 24Z"/><path d="M16 37v-8a6 6 0 0 1 12 0v8Z" fill="#a07862"/></svg><span>Home</span>
+        </button>
+        <button id="care-settings" type="button" role="menuitem" aria-label="Open Miso settings" hidden>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><path fill="#89bfe2" d="m18 5 8 0 1 5 4 2 5-1 4 7-4 4v1l4 4-4 7-5-1-4 2-1 5h-8l-1-5-4-2-5 1-4-7 4-4v-1l-4-4 4-7 5 1 4-2Z"/><circle cx="22" cy="22" r="7" fill="#fff9e7"/></svg><span>Settings</span>
+        </button>
+        <button id="care-back" type="button" role="menuitem" aria-label="Back to care" hidden>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><path fill="#c2a5e0" d="M18 6 3 20l15 14v-9q14-1 20 10 2-20-20-20Z"/></svg><span>Back</span>
+        </button>
       </nav>
       <p id="care-error" class="pet-error" role="alert" hidden></p>
     </main>
     <main id="speech-view" hidden aria-label="Miso says"><p id="speech" class="speech" role="status" aria-live="polite" hidden></p><p id="speech-error" class="pet-error" role="alert" hidden></p></main>
     <main id="settings-view" class="settings" hidden>
       <header class="settings-header">
-        <div><h1>Miso<span class="name-dot" aria-hidden="true">.</span></h1><p>A little company. On your terms.</p></div>
+        <div><h1><img src="icon.png" width="34" height="34" alt="">Miso<span class="name-dot" aria-hidden="true">.</span></h1><p>A little company. On your terms.</p></div>
         <button id="restore-button" type="button" class="secondary">Bring Miso back</button>
       </header>
       <div class="presence"><span class="presence-dot" aria-hidden="true"></span><p id="presence-text" role="status">Getting to know Miso…</p><span id="mode-label">Scripted companion</span></div>
@@ -49,12 +96,12 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
         <button id="coat-page" type="button" class="secondary" aria-pressed="true" aria-controls="coat-panel">Pets</button>
         <button id="company-page" type="button" class="secondary" aria-pressed="false" aria-controls="company-panel">General</button>
       </nav>
-      <p id="gesture-hint" class="gesture-hint">Tap for affection. Drag to carry. Right-click for care. Tap a sleeping pet to wake up.</p>
+      <p id="gesture-hint" class="gesture-hint">Tap to pet or wake. Drag to carry. Right-click or press Enter for care.</p>
       <p id="settings-error" class="notice error" role="alert" hidden></p>
       <form id="settings-form" novalidate>
         <div id="company-panel" hidden>
         <section aria-labelledby="everyday-heading">
-          <h2 id="everyday-heading">At your service</h2>
+          <h2 id="everyday-heading">Everyday settings</h2>
           <div class="setting-row">
             <div><label for="launch-at-login">Morning pounce</label><p id="login-note">Launch at sign-in, ready to keep you company.</p></div>
             <input id="launch-at-login" type="checkbox" aria-describedby="login-note">
@@ -96,7 +143,7 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
           <div class="coat-editor">
             <figure class="coat-preview">
               <div class="coat-stage"><canvas id="coat-preview" role="img" aria-label="Live 3D preview of Miso’s coat"></canvas></div>
-              <figcaption>Preview · changes apply when saved</figcaption>
+              <figcaption>Preview · Save to bring your changes to the desktop</figcaption>
             </figure>
             <div class="coat-fields">
               <label for="coat-pattern" class="field-label">A little contrast?</label>
@@ -143,11 +190,15 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
             <input id="stay-put" type="checkbox" aria-describedby="stay-note">
           </div>
           <div class="setting-row">
+            <div><label for="care-labels">Always show care labels</label><p id="care-labels-note">Otherwise, point at a button or use the arrow keys to see its name.</p></div>
+            <input id="care-labels" type="checkbox" aria-describedby="care-labels-note">
+          </div>
+          <div class="setting-row">
             <div><label for="comment-frequency">Talkativeness</label><p id="frequency-note">Care reactions work even with comments off.</p></div>
             <select id="comment-frequency" aria-describedby="frequency-note"><option value="off">Comments off</option><option value="quiet">Quiet</option><option value="balanced">Balanced</option><option value="chatty">Chatty</option></select>
           </div>
           <div class="setting-row">
-            <div><label for="break-reminders">Stretch those paws</label><p id="break-note">A loving reminder after 45 minutes together. Paused at home.</p></div>
+            <div><label for="break-reminders">Stretch those paws</label><p id="break-note">A gentle break suggestion every 45 active minutes. Quiet during sleep, at Home or with comments off.</p></div>
             <input id="break-reminders" type="checkbox" aria-describedby="break-note">
           </div>
         </section>

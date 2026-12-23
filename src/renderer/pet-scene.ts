@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createPetModel } from './pet-models.js';
-import type { Attention, PetMotion, Snapshot } from '../shared/contracts.js';
+import type { Attention, CarePreview, PetMotion, Snapshot } from '../shared/contracts.js';
 import { IDLE_MOTION } from '../shared/contracts.js';
 import { DEFAULT_SPECIES, type SpeciesId } from '../shared/species.js';
 
@@ -8,17 +8,17 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 0.94;
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1.67, 1.67, 1.41, -1.41, 0.1, 30);
   camera.position.set(0, 2.65, 8);
   camera.lookAt(0, 1.38, 0);
-  scene.add(new THREE.HemisphereLight('#fff4e8', '#8e79b1', 2.4));
-  const key = new THREE.DirectionalLight('#fff0df', 3.3);
-  key.position.set(-3, 5, 5);
+  scene.add(new THREE.HemisphereLight('#fff6f0', '#b19cc9', 1.86));
+  const key = new THREE.DirectionalLight('#ffedda', 2.65);
+  key.position.set(-4, 6, 4);
   scene.add(key);
-  const fill = new THREE.DirectionalLight('#c8c0ff', 1.8);
-  fill.position.set(4, 3, -1);
+  const fill = new THREE.DirectionalLight('#d6d4ff', 3.1);
+  fill.position.set(3, 3, -4);
   scene.add(fill);
   let species: SpeciesId = DEFAULT_SPECIES;
   let model = createPetModel(species);
@@ -32,6 +32,10 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
   let disposed = false;
   let active = true;
   let movement: PetMotion = { ...IDLE_MOTION };
+  let preview: CarePreview | null = null;
+  let previewStart = 0;
+  let settleUntil = 0;
+  const canAnimate = () => !state?.careMenuOpen || performance.now() < settleUntil;
   const reduced = (): boolean => Boolean(state && (state.settings.motionLevel === 'still' || state.systemReducedMotion || preference.matches));
 
   function render(time: number): void {
@@ -39,9 +43,12 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
     const delta = Math.min(0.1, previousTime ? (time - previousTime) / 1000 : 1 / 30);
     previousTime = time;
     try {
+      const target = reduced() ? null : preview;
+      const yawn = target?.choice === 'sleep' && state.pet.mood !== 'sleeping';
       model.pose({
-        mood: state.pet.mood, moving: movement.state === 'walking', speaking: Boolean(state.comment),
-        reducedMotion: reduced(), attention, motion: movement,
+        mood: yawn ? 'yawning' : state.pet.mood, moving: movement.state === 'walking', speaking: Boolean(state.comment),
+        reducedMotion: reduced(), attention: target?.attention ?? (state.careMenuOpen ? { x: 0, y: 0, nearby: false } : attention), motion: movement,
+        ...(target && { preview: { choice: target.choice, strength: 1 - Math.exp(-(time - previewStart) / 95) } }),
       }, time / 1000, delta);
       renderer.render(scene, camera);
     } catch (reason) {
@@ -52,6 +59,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
       return;
     }
     canvas.dataset.ready = 'true';
+    canvas.dataset.carePreview = preview?.choice ?? '';
     canvas.dataset.species = species;
     const diagnostics = model.diagnostics();
     canvas.dataset.lookX = diagnostics.lookX.toFixed(3);
@@ -68,7 +76,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
     frame = 0;
     if (disposed || lost || document.hidden || !state || !active) return;
     if (time - previousTime >= 1000 / 30) render(time);
-    if (!reduced()) frame = requestAnimationFrame(animate);
+    if (!reduced() && canAnimate()) frame = requestAnimationFrame(animate);
   }
   function refresh(): void {
     if (frame) cancelAnimationFrame(frame);
@@ -76,7 +84,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
     previousTime = 0;
     if (!document.hidden && !lost && !disposed && active) {
       render(performance.now());
-      if (state && !reduced()) frame = requestAnimationFrame(animate);
+      if (state && !reduced() && canAnimate()) frame = requestAnimationFrame(animate);
     }
   }
   function resize(): void {
@@ -111,7 +119,12 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
     update(next: Snapshot): void {
       const wasReduced = reduced();
       const wasHome = state?.pet.atHome;
+      const wasOpen = state?.careMenuOpen;
       state = next;
+      if (!next.careMenuOpen || reduced()) {
+        preview = null;
+        settleUntil = 0;
+      }
       if (species !== next.pet.species) {
         const replacement = createPetModel(next.pet.species);
         scene.remove(model.root);
@@ -123,7 +136,14 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
       movement = next.motion;
       model.setAppearance(next.settings);
       attention = next.attention;
-      if (!frame || wasReduced !== reduced() || wasHome !== next.pet.atHome) refresh();
+      if ((!frame && !next.careMenuOpen) || wasOpen !== next.careMenuOpen || wasReduced !== reduced() || wasHome !== next.pet.atHome) refresh();
+    },
+    preview(next: CarePreview | null): void {
+      if (!state?.careMenuOpen || reduced() || disposed) return;
+      preview = next;
+      previewStart = performance.now();
+      settleUntil = previewStart + (next?.choice === 'sleep' ? 1700 : 650);
+      if (!frame) frame = requestAnimationFrame(animate);
     },
     look(next: Attention): void { attention = next; },
     move(next: PetMotion): void { movement = next; },

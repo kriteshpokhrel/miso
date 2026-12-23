@@ -1,7 +1,7 @@
 import type { CareAction, CoatColors, CoatPattern, CommentFrequency, MotionLevel, MisoApi, Settings, Snapshot } from '../shared/contracts.js';
 import { IDLE_MOTION } from '../shared/contracts.js';
 import { getSpecies, PET_SPECIES, type SpeciesId } from '../shared/species.js';
-import { careOrbit } from '../shared/pet-ui.js';
+import { CARE_PRIMARY, CARE_SECONDARY, careOrbit, type CareChoice } from '../shared/pet-ui.js';
 import { COAT_PALETTES } from './coats.js';
 import { COMMON_APPS } from '../shared/apps.js';
 
@@ -42,6 +42,7 @@ const inputs = {
   motionLevel: element<HTMLSelectElement>('motion-level'),
   followWindow: element<HTMLInputElement>('follow-window'),
   stayPut: element<HTMLInputElement>('stay-put'),
+  alwaysShowCareLabels: element<HTMLInputElement>('care-labels'),
   aiEnabled: element<HTMLInputElement>('ai-enabled'),
   allowedApps: appsInput,
   petSize: element<HTMLSelectElement>('pet-size'),
@@ -131,7 +132,7 @@ function renderCoat(): void {
       active: coatPage,
       snapshot: {
         ...snapshot, settings: { ...draft }, pet: { ...snapshot.pet, species: draft.petSpecies, mood: 'idle', atHome: false },
-        comment: null, moving: false, motion: { ...IDLE_MOTION }, attention: { x: 0, y: 0, nearby: false },
+        careMenuOpen: false, comment: null, moving: false, motion: { ...IDLE_MOTION }, attention: { x: 0, y: 0, nearby: false },
       },
     },
   }));
@@ -264,21 +265,34 @@ function renderPet(next: Snapshot): void {
 }
 
 function renderCare(next: Snapshot): void {
-  const affection = next.pet.species === 'cat' || next.pet.species === 'dog' ? 'Scritches' : 'Pats';
-  showText('pet-action-label', affection);
-  element('care-pet').setAttribute('aria-label', `Give Miso ${affection.toLowerCase()}`);
+  const asleep = next.pet.mood === 'sleeping';
+  const hungry = next.pet.mood === 'hungry';
+  petMenu.dataset.species = next.pet.species;
+  petMenu.dataset.labels = String(next.settings.alwaysShowCareLabels);
+  if (petMenu.dataset.below !== String(next.careBelow)) {
+    petMenu.dataset.below = String(next.careBelow);
+    positionCare();
+  }
+  showText('pet-action-label', asleep ? 'Wake' : 'Pet');
+  element('care-pet').setAttribute('aria-label', asleep ? 'Wake Miso with a pat' : 'Pet Miso');
+  element('care-feed').dataset.hungry = String(hungry);
+  element('care-feed').setAttribute('aria-label', hungry ? 'Feed Miso, hungry' : 'Feed Miso');
+  element('care-sleep').dataset.active = String(asleep);
   const roam = next.settings.stayPut || next.settings.motionLevel === 'still';
   showText('stay-action-label', roam ? 'Roam' : 'Stay');
+  element('care-stay').dataset.active = String(roam);
   element('care-stay').setAttribute('aria-label', roam ? 'Let Miso roam' : 'Keep Miso here');
   element('care-follow').setAttribute('aria-checked', String(next.settings.followWindow));
   showText('sleep-action-label', next.pet.mood === 'sleeping' ? 'Wake' : 'Sleep');
   element('care-sleep').setAttribute('aria-label', next.pet.mood === 'sleeping' ? 'Wake Miso' : 'Let Miso sleep');
   const wasOpen = !petMenu.hidden;
   petMenu.hidden = !isCare || !next.careMenuOpen;
+  petMenu.inert = petMenu.hidden;
   if (next.careMenuOpen) menuRequested = true;
   else if (careWasOpen) menuRequested = false;
   careWasOpen = next.careMenuOpen;
-  if (isCare && next.careMenuOpen && !wasOpen) menuButtons[0]!.focus();
+  if (!next.careMenuOpen || next.systemReducedMotion || next.settings.motionLevel === 'still') activePreview = null;
+  if (isCare && next.careMenuOpen && !wasOpen) showPage(false, next.careKeyboard);
 }
 
 function renderModel(next: Snapshot): void {
@@ -286,7 +300,7 @@ function renderModel(next: Snapshot): void {
   const phases = { 'not-installed': 'Not downloaded', downloading: 'Downloading', ready: 'Ready on this device', loading: 'Loading', error: 'Needs attention' };
   showText('model-phase', phases[model.phase]);
   showText('model-name', modelInfo.name);
-  showText('model-size', `${bytes(modelInfo.sizeBytes)} (${modelInfo.sizeBytes.toLocaleString('en-US')} bytes) · stored on this device`);
+  showText('model-size', `${bytes(modelInfo.sizeBytes)} (${modelInfo.sizeBytes.toLocaleString('en-US')} bytes) · ${model.phase === 'ready' ? 'on this device' : 'optional local download'}`);
   showText('model-license', modelInfo.license);
   showText('model-license-url', modelInfo.licenseUrl);
   showText('model-source', modelInfo.sourceUrl);
@@ -311,10 +325,11 @@ function renderModel(next: Snapshot): void {
   removeButton.disabled = modelBusy !== null;
   consent.disabled = modelBusy !== null;
   if (downloading && modelBusy === 'download') showText('model-action-status', '');
-  showText('mode-label', next.settings.aiEnabled && model.phase === 'ready' ? 'Local AI enabled' : 'Scripted companion');
+  showText('mode-label', next.settings.commentFrequency === 'off' ? 'Comments off'
+    : next.settings.aiEnabled && model.phase === 'ready' ? 'Local AI enabled' : 'Built-in phrases');
   showText('ai-note', next.settings.aiEnabled && model.phase !== 'ready'
-    ? 'Enabled in preferences. Scripted comments continue until the model is ready.'
-    : 'Off by default. Requires the optional model below.');
+    ? 'Using built-in phrases until the optional model is ready.'
+    : next.settings.aiEnabled ? 'Runs on this device for the apps you choose.' : 'Optional. Miso can chat without a download.');
 }
 
 function receive(next: Snapshot): void {
@@ -537,12 +552,48 @@ cat.addEventListener('lostpointercapture', event => {
 window.addEventListener('blur', () => { if (isCare) closePetMenu(); void finishDrag(true); });
 
 const petMenu = element('pet-menu');
-const menuButtons = ['care-feed', 'care-pet', 'care-play', 'care-sleep', 'care-stay', 'care-follow', 'care-home', 'care-settings'].map(id => element<HTMLButtonElement>(id));
+const choices = [...CARE_PRIMARY, ...CARE_SECONDARY];
+const careButton = (choice: CareChoice) => element<HTMLButtonElement>(`care-${choice}`);
+let page: readonly CareChoice[] = CARE_PRIMARY;
+let activePreview: CareChoice | null = null;
+
+function preview(choice: CareChoice | null): void {
+  if (!isCare || !snapshot?.careMenuOpen || petMenu.hidden || choice === activePreview) return;
+  if (choice && (!page.includes(choice) || snapshot.systemReducedMotion || snapshot.settings.motionLevel === 'still')) return;
+  activePreview = choice;
+  void operation(() => api.previewCare(choice), 'Could not preview this care option.');
+}
+
+function showPage(more: boolean, keyboard: boolean): void {
+  preview(null);
+  page = more ? CARE_SECONDARY : CARE_PRIMARY;
+  petMenu.setAttribute('aria-label', more ? 'More options for Miso' : 'Care for Miso');
+  for (const choice of choices) careButton(choice).hidden = !page.includes(choice);
+  if (keyboard) careButton(more ? 'stay' : 'sleep').focus();
+  else petMenu.focus();
+}
+
+for (const choice of choices) {
+  const button = careButton(choice);
+  button.tabIndex = -1;
+  button.addEventListener('pointerenter', () => preview(choice));
+  button.addEventListener('focus', () => preview(choice));
+  const clear = () => { if (activePreview === choice) preview(null); };
+  button.addEventListener('pointerleave', clear);
+  button.addEventListener('blur', clear);
+}
+careButton('more').addEventListener('click', event => showPage(true, event.detail === 0));
+careButton('back').addEventListener('click', event => showPage(false, event.detail === 0));
+
 function positionCare(): void {
-  menuButtons.forEach((button, index) => {
-    const point = careOrbit(index, menuButtons.length, window.innerWidth);
+  const below = petMenu.dataset.below === 'true';
+  choices.forEach((choice, index) => {
+    const button = careButton(choice);
+    const point = careOrbit(index % CARE_PRIMARY.length, window.innerWidth, below, window.innerHeight);
     button.style.setProperty('--orbit-x', `${point.x}px`);
     button.style.setProperty('--orbit-y', `${point.y}px`);
+    button.style.setProperty('--from-x', `${(window.innerWidth / 2 - point.x) * 0.13}px`);
+    button.style.setProperty('--from-y', `${below ? -14 : 14}px`);
   });
 }
 positionCare();
@@ -552,9 +603,11 @@ let menuVersion = 0;
 petMenu.hidden = true;
 function closePetMenu(restoreFocus = false): void {
   const wasOpen = menuRequested || Boolean(snapshot?.careMenuOpen);
+  preview(null);
   menuRequested = false;
   menuVersion++;
   petMenu.hidden = true;
+  petMenu.inert = true;
   if (wasOpen) void operation(() => api.setCareMenuOpen(false, restoreFocus), 'Could not resume Miso. Reopen and close care to retry.');
 }
 function openPetMenu(keyboard = false): void {
@@ -565,7 +618,7 @@ function openPetMenu(keyboard = false): void {
   void operation(async () => {
     await finishDrag(true);
     if (version !== menuVersion) return;
-    await api.setCareMenuOpen(true);
+    await api.setCareMenuOpen(true, keyboard || undefined);
     if (version !== menuVersion) return;
   }, 'Could not open Miso’s care menu. Try again.');
 }
@@ -599,9 +652,12 @@ petMenu.addEventListener('keydown', event => {
     closePetMenu(event.key === 'Escape');
   } else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault();
+    const menuButtons = page.map(careButton);
     const index = menuButtons.findIndex(button => button === document.activeElement);
+    const backward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? menuButtons.length - 1
-      : (index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + menuButtons.length) % menuButtons.length;
+      : index === -1 ? backward ? menuButtons.length - 1 : 0
+      : (index + (backward ? -1 : 1) + menuButtons.length) % menuButtons.length;
     menuButtons[next]!.focus();
   }
 });

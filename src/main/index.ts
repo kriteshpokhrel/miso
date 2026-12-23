@@ -9,7 +9,7 @@ import type { Attention, CareAction, PetMotion, PetState, Settings, Snapshot } f
 import { LocalAiService, MODEL_INFO } from './ai/service.js';
 import { foregroundAppName, stopForegroundLookup } from './foreground.js';
 import { StateStore } from './store.js';
-import { normalizeAppName, validateCare, validateIpcSender, validateSettings } from './validation.js';
+import { normalizeAppName, validateCare, validateIpcSender, validatePreview, validateSettings } from './validation.js';
 import { cursorAttention, NEUTRAL_ATTENTION } from '../domain/attention.js';
 import { fallPosition, hopPosition, MOTION_PROFILES, nextWalkingDisplay, walkToward, walkingSurface, type Travel, type WindowGeometry } from '../domain/motion.js';
 import { createDragStress, sampleDrag } from '../domain/drag-stress.js';
@@ -17,10 +17,12 @@ import { ANGER_DURATION_MS, IRRITATION_DURATION_MS, REASSURANCE_DURATION_MS, hom
 import { WindowGeometryTracker } from './window-geometry.js';
 import { getSpecies } from '../shared/species.js';
 import { MAX_SPEECH_LENGTH, SPEECH_LIFETIME_MS } from '../shared/speech.js';
-import { CARE_WIDTH, CARE_HEIGHT, SPEECH_WIDTH, SPEECH_HEIGHT, careOrbit, petUiBounds } from '../shared/pet-ui.js';
+import { CARE_WIDTH, CARE_HEIGHT, CARE_PRIMARY, CARE_SECONDARY, CARE_TRANSITION_MS, SPEECH_WIDTH, SPEECH_HEIGHT,
+  careDirection, careOrbit, petUiBounds } from '../shared/pet-ui.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const rendererFile = path.resolve(directory, '../renderer/index.html');
+const appIcon = path.resolve(directory, '../renderer/icon.png');
 const WINDOW_SIZE = 300;
 app.setName('Miso');
 app.setPath('userData', path.join(app.getPath('appData'), 'Miso'));
@@ -62,6 +64,9 @@ let nextIdleAt = Date.now() + 25_000;
 let overlayMoving = false;
 let dragging = false;
 let careMenuOpen = false;
+let careKeyboard = false;
+let careBelow = false;
+let careDismiss: ReturnType<typeof setTimeout> | undefined;
 let careMenuOpenedAt = 0;
 let dragStress = createDragStress(0);
 let dragOrigin = { x: 0, y: 0 };
@@ -104,7 +109,7 @@ function snapshot(): Snapshot {
   return {
     pet, settings, model: ai.getStatus(), modelInfo: MODEL_INFO, comment, error: lastError,
     platform: process.platform, packaged: app.isPackaged, moving: overlayMoving, attention,
-    motion, systemReducedMotion, windowFollowing, careMenuOpen, speechBelow, speechAnchor,
+    motion, systemReducedMotion, windowFollowing, careMenuOpen, careBelow, careKeyboard, speechBelow, speechAnchor,
   };
 }
 
@@ -122,12 +127,14 @@ function updatePetUi(): void {
   const bounds = overlay.getBounds();
   const layout = petUiBounds(bounds, screen.getDisplayMatching(bounds).workArea, settings.petSize, petTop);
   speechBelow = layout.speechBelow;
+  careBelow = layout.careBelow;
   speechAnchor = layout.speechAnchor;
   for (const [window, target, visible] of [
     [careWindow, layout.care, careMenuOpen && !pet.atHome && overlay.isVisible()],
     [speechWindow, layout.speech, Boolean(comment) && !pet.atHome && !careMenuOpen && overlay.isVisible()],
   ] as const) {
     if (!window || window.isDestroyed()) continue;
+    if (window === careWindow && careDismiss && !careMenuOpen) continue;
     if (!visible) { if (window.isVisible()) window.hide(); continue; }
     const current = window.getBounds();
     if (current.x !== target.x || current.y !== target.y || current.width !== target.width || current.height !== target.height) {
@@ -172,10 +179,14 @@ async function createPetUi(): Promise<void> {
   ]);
 }
 
-function setCareMenuState(open: boolean, restoreFocus = false): void {
+function setCareMenuState(open: boolean, keyboard = false): void {
   if (careMenuOpen === open) return;
   const now = Date.now();
+  careKeyboard = open && keyboard;
+  clearTimeout(careDismiss);
+  careDismiss = undefined;
   if (open) {
+    careWindow?.setIgnoreMouseEvents(false);
     careMenuOpenedAt = now;
     position.vx = 0;
     overlayMoving = false;
@@ -184,11 +195,18 @@ function setCareMenuState(open: boolean, restoreFocus = false): void {
     if (hop) hop.start += now - careMenuOpenedAt;
     walkUntil = 0;
     moveAt = now + 1500;
+    if (!still() && careWindow?.isVisible()) {
+      careWindow.setIgnoreMouseEvents(true);
+      careDismiss = setTimeout(() => {
+        careDismiss = undefined;
+        if (!careMenuOpen && careWindow && !careWindow.isDestroyed()) careWindow.hide();
+      }, CARE_TRANSITION_MS);
+    }
   }
   careMenuOpen = open;
   broadcast();
   if (open) careWindow?.show();
-  else if (restoreFocus && overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.focus();
+  else if (keyboard && overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.focus();
 }
 
 async function save(): Promise<void> {
@@ -267,7 +285,7 @@ function openSettings(): void {
   if (preferences && !preferences.isDestroyed()) { preferences.show(); preferences.focus(); return; }
   preferences = new BrowserWindow({
     width: 660, height: 800, minWidth: 480, minHeight: 540,
-    title: 'Miso settings', backgroundColor: '#f5f6f3', autoHideMenuBar: true,
+    title: 'Miso settings', icon: appIcon, backgroundColor: '#faf7f1', autoHideMenuBar: true,
     show: false,
     webPreferences: {
       preload: path.join(directory, 'preload.cjs'),
@@ -326,22 +344,11 @@ async function goHome(): Promise<void> {
 }
 
 function createTray(): void {
-  const size = 32;
-  const pixels = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const face = ((x - 16) ** 2 / 144 + (y - 19) ** 2 / 100) < 1;
-      const ears = y >= 3 && y <= 16 && ((x >= 4 && x <= 13 && x - 4 < y - 2) || (x >= 19 && x <= 28 && 28 - x < y - 2));
-      const eye = (x === 11 || x === 21) && y >= 17 && y <= 20;
-      const i = (y * size + x) * 4;
-      pixels[i] = eye ? 245 : 68;
-      pixels[i + 1] = eye ? 245 : 72;
-      pixels[i + 2] = eye ? 245 : 91;
-      pixels[i + 3] = face || ears ? 255 : 0;
-    }
-  }
-  const image = nativeImage.createFromBitmap(pixels, { width: size, height: size, scaleFactor: 1 });
-  if (process.platform === 'darwin') image.setTemplateImage(true);
+  const mac = process.platform === 'darwin';
+  const source = nativeImage.createFromPath(mac ? path.join(directory, '../renderer/trayTemplate.png') : appIcon);
+  if (source.isEmpty()) throw new Error('Miso could not load the tray icon.');
+  const image = source.resize({ width: mac ? 18 : 32, quality: 'best' });
+  if (mac) image.setTemplateImage(true);
   tray = new Tray(image);
   tray.setToolTip('Miso - your desktop companion');
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -354,10 +361,10 @@ function createTray(): void {
   tray.on('click', restore);
 }
 
-type SenderScope = 'any' | 'settings' | 'pet' | 'overlay' | 'read';
+type SenderScope = 'any' | 'settings' | 'pet' | 'overlay' | 'care' | 'read';
 function checkSender(event: IpcMainInvokeEvent, scope: SenderScope = 'any'): void {
   const windows = scope === 'settings' ? [preferences] : scope === 'overlay' ? [overlay]
-    : scope === 'pet' ? [overlay, careWindow] : scope === 'read' ? [overlay, preferences, careWindow, speechWindow]
+    : scope === 'care' ? [careWindow] : scope === 'pet' ? [overlay, careWindow] : scope === 'read' ? [overlay, preferences, careWindow, speechWindow]
       : [overlay, preferences, careWindow];
   validateIpcSender(event, windows, quitting);
 }
@@ -372,6 +379,15 @@ function registerIpc(): void {
   };
   handle('miso:snapshot', () => snapshot(), 'read');
   handle('miso:care', (value) => giveCare(validateCare(value)));
+  handle('miso:care-preview', value => {
+    const choice = validatePreview(value);
+    if (!careMenuOpen || !careWindow?.isVisible() || !overlay?.isVisible() || pet.atHome || still()) return;
+    const bounds = overlay.getBounds();
+    const faceY = bounds.y + (petTop + 96) * settings.petSize;
+    overlay.webContents.send('miso:care-preview', choice === null ? null : {
+      choice, attention: careDirection(choice, bounds, careWindow.getContentBounds(), careBelow, faceY),
+    });
+  }, 'care');
   handle('miso:care-menu', async (value, focus) => {
     if (typeof value !== 'boolean') throw new Error('Care-menu visibility must be on or off.');
     if (focus !== undefined && typeof focus !== 'boolean') throw new Error('Care-menu focus must be on or off.');
@@ -505,8 +521,11 @@ function clearDialogue(): void {
   commentUntil = 0;
 }
 
+let previousScript: string | undefined;
+const lastCare = new Map<CareAction, string>();
+
 function say(line: string, duration = SPEECH_LIFETIME_MS): void {
-  if (settings.commentFrequency === 'off' || pet.atHome || pet.mood === 'sleeping') return;
+  if (settings.commentFrequency === 'off' || pet.atHome || careMenuOpen || pet.mood === 'sleeping') return;
   if (line.length > MAX_SPEECH_LENGTH) { report(new Error('Pet dialogue exceeded its length limit.'), 'Could not show message'); return; }
   comment = line;
   commentUntil = Date.now() + Math.min(SPEECH_LIFETIME_MS, duration);
@@ -521,7 +540,11 @@ async function giveCare(action: CareAction): Promise<Snapshot> {
   position.vx = 0;
   destinationX = position.x;
   walkUntil = 0;
-  say(getSpecies(pet.species).care[action].message);
+  const voice = getSpecies(pet.species);
+  const primary = voice.care[action].message;
+  const reply = lastCare.get(action) === primary ? voice.alternateCare[action] : primary;
+  say(reply);
+  if (comment === reply) lastCare.set(action, reply);
   lastError = null;
   broadcast();
   await save();
@@ -612,7 +635,7 @@ async function maybeAiComment(now: number): Promise<void> {
 }
 
 function dynamicCommentStillAllowed(name: string): boolean {
-  return !pet.atHome && pet.mood !== 'sleeping' && settings.aiEnabled && settings.commentFrequency !== 'off'
+  return !careMenuOpen && !pet.atHome && pet.mood !== 'sleeping' && settings.aiEnabled && settings.commentFrequency !== 'off'
     && settings.allowedApps.includes(normalizeAppName(name));
 }
 
@@ -784,8 +807,8 @@ function step(): void {
   pet = tick(pet, now);
   if (overlayMoving && pet.mood === 'idle') pet.mood = 'walking';
   if (now > commentUntil) comment = null;
-  if (!pet.atHome && pet.mood !== 'sleeping') {
-    if (now >= nextIdleAt && !still() && !dragging && !careMenuOpen) {
+  if (!pet.atHome && !careMenuOpen && pet.mood !== 'sleeping') {
+    if (now >= nextIdleAt && !still() && !dragging) {
       const activity = idleActivity(pet, now, overlayMoving || Boolean(hop), Math.random());
       if (activity) { pet = activity; nextIdleAt = now + 35_000 + Math.random() * 40_000; }
     }
@@ -794,17 +817,14 @@ function step(): void {
       say(reminder);
       pet.lastBreakReminderAt = pet.activeTimeMs;
     }
-    if (now >= nextMimicAt && !dragging && !careMenuOpen && !overlayMoving && !hop && pet.reactionUntil <= now && pet.energy > 30 && pet.hunger < 70) {
+    if (now >= nextMimicAt && !dragging && !overlayMoving && !hop && pet.reactionUntil <= now && pet.energy > 30 && pet.hunger < 70) {
       nextMimicAt = now + 120_000 + Math.random() * 120_000;
       pet = { ...pet, mood: 'mimicking', reactionUntil: now + 14_000 };
-      if (now - pet.lastCommentAt >= commentCooldown(settings.commentFrequency)) {
-        say('Working hard. Hardly working. Same thing, right?');
-      }
     }
-    if (!reminder) void maybeAiComment(now);
+    if (!reminder && pet.mood !== 'mimicking') void maybeAiComment(now);
     if (!aiBusy && !reminder) {
-      const line = scriptedComment(pet, settings.commentFrequency, now);
-      if (line) say(line);
+      const line = scriptedComment(pet, settings.commentFrequency, now, undefined, previousScript);
+      if (line) { previousScript = line; say(line); }
     }
   }
   broadcast();
@@ -816,7 +836,7 @@ function step(): void {
 
 function updateAttention(): void {
   const next = overlay && overlay.isVisible() && !pet.atHome && pet.mood !== 'sleeping'
-    && !still() && !dragging
+    && !still() && !dragging && !careMenuOpen
     ? cursorAttention(screen.getCursorScreenPoint(), overlay.getBounds())
     : { ...NEUTRAL_ATTENTION };
   if (next.nearby && Date.now() - lastAttentionSent < 100) return;
@@ -886,42 +906,58 @@ async function start(): Promise<void> {
       const before = window.getBounds();
       await window.webContents.executeJavaScript(`document.getElementById('cat').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true}))`);
       await new Promise(resolve => setTimeout(resolve, 250));
-      const expected = Array.from({ length: 8 }, (_, index) => careOrbit(index, 8, carePopup.getContentBounds().width));
-      const error: string | null = await carePopup.webContents.executeJavaScript(`(() => {
-        const nav = document.getElementById('pet-menu');
-        const buttons = [...nav.querySelectorAll('button')];
-        if (nav.hidden || buttons.length !== 8) return 'Missing care actions';
-        const expected = ${JSON.stringify(expected)};
-        const labels = [];
-        for (const [index, button] of buttons.entries()) {
-          const box = button.getBoundingClientRect();
-          const label = button.querySelector('span:last-child') || button;
-          const text = label.getBoundingClientRect();
-          if (!button.checkVisibility() || box.width < 44 || box.height < 44
-            || Math.abs(box.x + box.width/2 - expected[index].x) > 1
-            || Math.abs(box.y + box.height/2 - expected[index].y) > 1) return 'Invalid care target: ' + button.id;
-          if (parseFloat(getComputedStyle(label).fontSize) < 12 || !text.width || !text.height
-            || text.left < 0 || text.right > innerWidth || text.top < 0 || text.bottom > innerHeight) return 'Unreadable care label: ' + button.id;
-          labels.push(text);
+      const popup = carePopup.getContentBounds();
+      const expected = CARE_PRIMARY.map((_, index) => careOrbit(index, popup.width, careBelow, popup.height));
+      const lastInteraction = pet.lastInteractionAt;
+      const denied = await window.webContents.executeJavaScript(`window.miso.previewCare('play').then(() => false, () => true)`);
+      if (!denied) throw new Error('Only the care window may request a preview.');
+      for (const page of [CARE_PRIMARY, CARE_SECONDARY]) {
+        if (page === CARE_SECONDARY) await carePopup.webContents.executeJavaScript(`document.getElementById('care-more').click()`);
+        await carePopup.webContents.executeJavaScript(`document.getElementById('care-${page[1]}').focus()`);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const error: string | null = await carePopup.webContents.executeJavaScript(`(() => {
+          const nav = document.getElementById('pet-menu');
+          const buttons = [...nav.querySelectorAll('button:not([hidden])')];
+          if (nav.hidden || buttons.map(button => button.id).join() !== '${page.map(choice => `care-${choice}`).join()}') return 'Missing care actions';
+          const expected = ${JSON.stringify(expected)};
+          const labels = [];
+          for (const [index, button] of buttons.entries()) {
+            const box = button.getBoundingClientRect();
+            const label = button.querySelector('span:last-child') || button;
+            const text = label.getBoundingClientRect();
+            if (!button.checkVisibility() || box.width < 44 || box.height < 44
+              || Math.abs(box.x + box.width/2 - expected[index].x) > 1
+              || Math.abs(box.y + box.height/2 - expected[index].y) > 1) return 'Invalid care target: ' + button.id;
+            if (parseFloat(getComputedStyle(label).fontSize) < 12 || !text.width || !text.height
+              || text.left < 0 || text.right > innerWidth || text.top < 0 || text.bottom > innerHeight) return 'Unreadable care label: ' + button.id;
+            labels.push(text);
+          }
+          for (let i=0; i<labels.length; i++) for (let j=i+1; j<labels.length; j++) {
+            const a=labels[i], b=labels[j];
+            if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) return 'Overlapping care labels';
+          }
+          if (document.getElementById('pet-canvas').dataset.ready === 'true') return 'Care created a second 3D scene';
+          return null;
+        })()`);
+        if (error || !carePopup.isVisible() || carePopup.webContents.getZoomFactor() !== 1) {
+          throw new Error(`Unscaled ${name} care failed: ${error ?? 'native visibility or zoom'}`);
         }
-        for (let i=0; i<labels.length; i++) for (let j=i+1; j<labels.length; j++) {
-          const a=labels[i], b=labels[j];
-          if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) return 'Overlapping care labels';
-        }
-        if (document.getElementById('pet-canvas').dataset.ready === 'true') return 'Care created a second 3D scene';
-        return null;
-      })()`);
-      if (error || !carePopup.isVisible() || carePopup.webContents.getZoomFactor() !== 1) {
-        throw new Error(`Unscaled ${name} care failed: ${error ?? 'native visibility or zoom'}`);
+        if (JSON.stringify(window.getBounds()) !== JSON.stringify(before)) throw new Error('Opening care moved or resized the pet.');
+        const target = await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.carePreview`);
+        if (target !== (still() ? '' : page[1]) || pet.lastInteractionAt !== lastInteraction) throw new Error(`Unexpected care preview: ${target}`);
+        const filename = page === CARE_PRIMARY ? name : `more-${name}`;
+        await writeFile(path.join(imageDirectory, filename), (await carePopup.capturePage()).toPNG());
+        await writeFile(path.join(imageDirectory, `pet-${filename}`), (await window.capturePage()).toPNG());
+        console.log('MISO_WHEEL', filename, JSON.stringify({ before, popup }));
       }
-      if (JSON.stringify(window.getBounds()) !== JSON.stringify(before)) throw new Error('Opening care moved or resized the pet.');
+      await carePopup.webContents.executeJavaScript(`document.getElementById('pet-menu').focus()`);
+      await new Promise(resolve => setTimeout(resolve, 800));
       const pixels = (await window.capturePage()).toBitmap();
-      await new Promise(resolve => setTimeout(resolve, 350));
-      if (JSON.stringify(window.getBounds()) !== JSON.stringify(before)
-        || !pixels.equals((await window.capturePage()).toBitmap())) throw new Error('Miso moved or animated with care open.');
-      await writeFile(path.join(imageDirectory, name), (await carePopup.capturePage()).toPNG());
+      await new Promise(resolve => setTimeout(resolve, 250));
+      if (await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.carePreview`)
+        || !pixels.equals((await window.capturePage()).toBitmap())) throw new Error('Miso did not settle after preview.');
       await carePopup.webContents.executeJavaScript(`document.getElementById('pet-menu').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))`);
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise(resolve => setTimeout(resolve, CARE_TRANSITION_MS + 120));
       if (careMenuOpen || carePopup.isVisible()) throw new Error('Escape did not dismiss native care.');
     };
     async function waitForSavedToggle(key: 'stayPut' | 'followWindow', expected: boolean): Promise<void> {
@@ -1004,6 +1040,7 @@ async function start(): Promise<void> {
     const stillBounds = window.getBounds();
     await new Promise(resolve => setTimeout(resolve, 250));
     if (window.getBounds().x !== stillBounds.x || window.getBounds().y !== stillBounds.y) throw new Error('Still mode did not stop autonomous native travel.');
+    await checkCarePopup('still-care.png');
     settings.motionLevel = 'gentle';
     geometry = null;
     broadcast();
@@ -1068,10 +1105,13 @@ async function start(): Promise<void> {
       throw new Error(`The angry warning did not soften into reassurance (mood=${pet.mood}, softened=${irritationSoftened}, elapsed=${Date.now() - irritationStarted}).`);
     }
     await writeFile(path.join(imageDirectory, 'reassurance.png'), (await window.capturePage()).toPNG());
+    pet = { ...pet, mood: 'idle', reactionUntil: 0 };
+    settings.alwaysShowCareLabels = true;
     await checkCarePopup('radial-care.png');
+    settings.alwaysShowCareLabels = false;
     await window.webContents.executeJavaScript(`window.miso.setCareMenuOpen(true)`);
     await new Promise(resolve => setTimeout(resolve, 100));
-    await carePopup.webContents.executeJavaScript(`document.getElementById('care-stay').click()`);
+    await carePopup.webContents.executeJavaScript(`document.getElementById('care-more').click(); document.getElementById('care-stay').click()`);
     await waitForSavedToggle('stayPut', true);
     const pinnedBounds = window.getBounds();
     destinationX = position.x + 150;
@@ -1080,12 +1120,12 @@ async function start(): Promise<void> {
     if (window.getBounds().x !== pinnedBounds.x || window.getBounds().y !== pinnedBounds.y || settings.motionLevel !== 'gentle') throw new Error('Stay put failed to preserve position without disabling animations.');
     await window.webContents.executeJavaScript(`window.miso.setCareMenuOpen(true)`);
     await new Promise(resolve => setTimeout(resolve, 100));
-    await carePopup.webContents.executeJavaScript(`document.getElementById('care-stay').click()`);
+    await carePopup.webContents.executeJavaScript(`document.getElementById('care-more').click(); document.getElementById('care-stay').click()`);
     await waitForSavedToggle('stayPut', false);
     const previousFollow = settings.followWindow;
     await window.webContents.executeJavaScript(`window.miso.setCareMenuOpen(true)`);
     await new Promise(resolve => setTimeout(resolve, 100));
-    await carePopup.webContents.executeJavaScript(`document.getElementById('care-follow').click()`);
+    await carePopup.webContents.executeJavaScript(`document.getElementById('care-more').click(); document.getElementById('care-follow').click()`);
     await waitForSavedToggle('followWindow', !previousFollow);
     await carePopup.webContents.executeJavaScript(`window.miso.setFollowing(${previousFollow})`);
     await window.webContents.executeJavaScript(`window.miso.setSleeping(true)`);
@@ -1236,6 +1276,10 @@ async function start(): Promise<void> {
     clearDialogue();
     broadcast();
     if (speechPopup.isVisible()) throw new Error('Cancelled speech left an invisible or stale speech window open.');
+    await window.webContents.executeJavaScript(`window.miso.goHome()`);
+    if (!pet.atHome || window.isVisible() || homeTravel) throw new Error('Still Home did not hide immediately.');
+    await window.webContents.executeJavaScript(`window.miso.restore()`);
+    if (pet.atHome || !window.isVisible()) throw new Error('Still Home did not restore.');
     await carePopup.webContents.executeJavaScript(`window.miso.setStayPut(false)`);
     if (snapshot().settings.motionLevel !== 'gentle') throw new Error('Roam did not resume Gentle from Still.');
     await settingsWindow.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) => window.miso.updateSettings({...settings,motionLevel:'still'}))`);
@@ -1264,7 +1308,7 @@ async function start(): Promise<void> {
         && document.getElementById('model-size').checkVisibility() && !document.getElementById('consent-label').hidden;
     })()`);
     if (!disclosure) throw new Error('Model details were not progressively disclosed with visible size and consent.');
-    await settingsWindow.webContents.executeJavaScript(`document.getElementById('model-section').scrollIntoView({block:'center'})`);
+    await new Promise(resolve => setTimeout(resolve, 200));
     await writeFile(path.join(imageDirectory, 'general-settings.png'), (await settingsWindow.capturePage()).toPNG());
     for (const [width, height, image] of [[660, 800, 'model-details.png'], [500, 540, 'model-details-compact.png']] as const) {
       settingsWindow.setSize(width, height);
@@ -1398,6 +1442,35 @@ async function start(): Promise<void> {
     const speciesSettings = { ...settings, allowedApps: [...settings.allowedApps] };
     if (timer) clearInterval(timer);
     try {
+      for (const size of [0.5, 1.5]) {
+        await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
+        window.miso.updateSettings({...settings, petSize:${size}, motionLevel:'gentle', stayPut:true}))`);
+        const edge = size === 0.5 ? smokeArea.x : smokeArea.x + smokeArea.width - Math.round(WINDOW_SIZE * size);
+        const bottom = smokeArea.y + smokeArea.height - Math.round(WINDOW_SIZE * size);
+        setPetBounds(edge, bottom);
+        pet = { ...pet, mood: 'idle' };
+        say('I saved you half the sunny spot.');
+        broadcast();
+        await new Promise(resolve => setTimeout(resolve, 350));
+        const bubble = speechPopup.getContentBounds();
+        if (!speechPopup.isVisible() || bubble.x < smokeArea.x - 1 || bubble.x + bubble.width > smokeArea.x + smokeArea.width + 1
+        || Math.abs(bubble.x + speechAnchor - edge - WINDOW_SIZE * size / 2) > 2) throw new Error('Speech lost its edge anchor.');
+        console.log('MISO_SPEECH', size, JSON.stringify({ bubble, pet: window.getContentBounds() }));
+        await writeFile(path.join(imageDirectory, `speech-${size}.png`), (await speechPopup.capturePage()).toPNG());
+        await writeFile(path.join(imageDirectory, `speaker-${size}.png`), (await window.capturePage()).toPNG());
+        clearDialogue();
+        homeStage = true;
+        setPetBounds(smokeArea.x + smokeArea.width - Math.round(500 * size), bottom);
+        motion = { state: 'home-entering', direction: 1, speed: 0, progress: 0.28 };
+        broadcast();
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (!await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.house === 'true'`)) {
+        throw new Error(`Missing cottage at size ${size}`);
+        }
+        await writeFile(path.join(imageDirectory, `cottage-${size}.png`), (await window.capturePage()).toPNG());
+        homeStage = false;
+        motion = { ...IDLE_MOTION };
+      }
       await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
         window.miso.updateSettings({...settings, petSize:1, motionLevel:'gentle', followWindow:false, stayPut:true}))`);
       async function waitForSpecies(target: BrowserWindow, canvas: string, species: string): Promise<void> {
@@ -1499,6 +1572,7 @@ else {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    clearTimeout(careDismiss);
     dragging = false;
     careMenuOpen = false;
     if (timer) clearInterval(timer);

@@ -1,4 +1,5 @@
 import { DEFAULT_SPECIES, type SpeciesId } from './species.js';
+import type { CareChoice } from './pet-ui.js';
 
 export type Mood = 'idle' | 'walking' | 'hungry' | 'eating' | 'playing' | 'purring' | 'sleeping' | 'relaxing' | 'yawning' | 'home' | 'mimicking' | 'irritated';
 export type CareAction = 'feed' | 'pet' | 'play';
@@ -45,6 +46,7 @@ export interface Settings extends CoatColors {
   motionLevel: MotionLevel;
   followWindow: boolean;
   stayPut: boolean;
+  alwaysShowCareLabels: boolean;
   petSize: number;
   breakReminders: boolean;
 }
@@ -77,6 +79,8 @@ export interface Snapshot {
   packaged: boolean;
   moving: boolean;
   careMenuOpen: boolean;
+  careBelow: boolean;
+  careKeyboard: boolean;
   speechBelow: boolean;
   speechAnchor: number;
   attention: Attention;
@@ -91,11 +95,18 @@ export interface Attention {
   nearby: boolean;
 }
 
+export interface CarePreview {
+  choice: CareChoice;
+  attention: Attention;
+}
+
 export interface MisoApi {
   getSnapshot(): Promise<Snapshot>;
   care(action: CareAction): Promise<Snapshot>;
   setSleeping(asleep: boolean): Promise<Snapshot>;
   setCareMenuOpen(open: boolean, restoreFocus?: boolean): Promise<void>;
+  previewCare(choice: CareChoice | null): Promise<void>;
+  onCarePreview(listener: (preview: CarePreview | null) => void): () => void;
   setStayPut(stay: boolean): Promise<Snapshot>;
   setFollowing(follow: boolean): Promise<Snapshot>;
   goHome(): Promise<void>;
@@ -122,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   motionLevel: 'gentle',
   followWindow: true,
   stayPut: false,
+  alwaysShowCareLabels: false,
   petSize: 1,
   breakReminders: true,
   coatPattern: 'dual',

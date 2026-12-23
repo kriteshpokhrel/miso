@@ -30,7 +30,8 @@ export class SoftLimb {
       const t = ring / this.rings;
       this.curve.getPoint(t, this.center);
       this.curve.getTangent(t, this.tangent).normalize();
-      this.normal.set(Math.abs(this.tangent.x) > 0.94 ? 0 : 1, 0, Math.abs(this.tangent.x) > 0.94 ? 1 : 0);
+      // Transport the previous ring's frame so a curl cannot flip at an axis crossing.
+      if (ring === 0) this.normal.set(Math.abs(this.tangent.x) > 0.94 ? 0 : 1, 0, Math.abs(this.tangent.x) > 0.94 ? 1 : 0);
       this.normal.addScaledVector(this.tangent, -this.normal.dot(this.tangent)).normalize();
       this.binormal.crossVectors(this.tangent, this.normal).normalize();
       const coordinate = t * (this.radii.length - 1);

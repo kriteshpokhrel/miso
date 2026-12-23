@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PetState } from '../shared/contracts.js';
+import { PET_SPECIES } from '../shared/species.js';
+import { MAX_SPEECH_LENGTH } from '../shared/speech.js';
 import {
   breakReminder,
   care,
@@ -14,6 +16,26 @@ import {
   shouldFollowCursor,
   tick,
 } from './pet.js';
+
+test('each voice rotates laptop lines, respects quiet states and fits the speech budget', () => {
+  const breaks = new Set<string | null>();
+  for (const species of ['cat', 'dog', 'panda', 'octopus'] as const) {
+    const pet = { ...createPet(0, species), mood: 'mimicking' as const, activeTimeMs: 2_700_000 };
+    const voice = PET_SPECIES[species];
+    const line = scriptedComment(pet, 'balanced', 120_000, 0);
+    assert.equal(line, voice.comments.mimicking[0]);
+    assert.notEqual(scriptedComment(pet, 'balanced', 120_000, 0, line!), line);
+    assert.equal(scriptedComment(pet, 'off', 120_000), null);
+    assert.equal(scriptedComment({ ...pet, atHome: true }, 'balanced', 120_000), null);
+    breaks.add(breakReminder(pet, true, 'balanced', 2_700_000));
+    for (const text of [...Object.values(voice.comments).flat(), ...Object.values(voice.alternateCare),
+      ...Object.values(voice.care).map(action => action.message)]) {
+      assert.ok(text.length > 0 && text.length <= MAX_SPEECH_LENGTH, text);
+    }
+  }
+  assert.equal(breaks.size, 4);
+  assert.ok(!breaks.has(null));
+});
 
 test('a chosen nap stays asleep after recovery, is quiet, and wakes on request', () => {
   const asleep = setSleeping(createPet(0), true, 0);

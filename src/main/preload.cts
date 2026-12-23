@@ -1,11 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { Attention, MisoApi, PetMotion, Snapshot } from '../shared/contracts.js';
+import type { Attention, CarePreview, MisoApi, PetMotion, Snapshot } from '../shared/contracts.js';
 
 const api: MisoApi = {
   getSnapshot: () => ipcRenderer.invoke('miso:snapshot'),
   care: (action) => ipcRenderer.invoke('miso:care', action),
   setSleeping: (asleep) => ipcRenderer.invoke('miso:sleep', asleep),
   setCareMenuOpen: (open, restoreFocus) => ipcRenderer.invoke('miso:care-menu', open, restoreFocus),
+  previewCare: choice => ipcRenderer.invoke('miso:care-preview', choice),
+  onCarePreview: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, preview: CarePreview | null) => listener(preview);
+    ipcRenderer.on('miso:care-preview', handler);
+    return () => { ipcRenderer.removeListener('miso:care-preview', handler); };
+  },
   setStayPut: (stay) => ipcRenderer.invoke('miso:stay', stay),
   setFollowing: (follow) => ipcRenderer.invoke('miso:follow', follow),
   goHome: () => ipcRenderer.invoke('miso:home'),

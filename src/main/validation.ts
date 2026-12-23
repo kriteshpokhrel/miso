@@ -1,6 +1,7 @@
 import type { CareAction, PetState, Settings } from '../shared/contracts.js';
 import { DEFAULT_SETTINGS } from '../shared/contracts.js';
 import { DEFAULT_SPECIES, isSpeciesId } from '../shared/species.js';
+import { CARE_PRIMARY, CARE_SECONDARY, type CareChoice } from '../shared/pet-ui.js';
 
 const APP_NAME = /^[a-zA-Z0-9][a-zA-Z0-9 ._()+-]{0,79}$/;
 
@@ -39,6 +40,7 @@ export function validateSettings(value: unknown): Settings {
     ? candidate.reducedMotion === true ? 'still' : 'gentle' : candidate.motionLevel;
   const followWindow = candidate.followWindow === undefined ? true : candidate.followWindow;
   const stayPut = candidate.stayPut === undefined ? false : candidate.stayPut;
+  const alwaysShowCareLabels = candidate.alwaysShowCareLabels === undefined ? false : candidate.alwaysShowCareLabels;
   const coatPattern = candidate.coatPattern === undefined ? DEFAULT_SETTINGS.coatPattern : candidate.coatPattern;
   const coatColor = candidate.coatColor === undefined ? DEFAULT_SETTINGS.coatColor : candidate.coatColor;
   const accentColor = candidate.accentColor === undefined ? DEFAULT_SETTINGS.accentColor : candidate.accentColor;
@@ -49,7 +51,7 @@ export function validateSettings(value: unknown): Settings {
   if (!isSpeciesId(petSpecies) || typeof candidate.launchAtLogin !== 'boolean' || typeof candidate.aiEnabled !== 'boolean'
     || (motionLevel !== 'still' && motionLevel !== 'gentle' && motionLevel !== 'lively')
     || (candidate.motionLevel === undefined && candidate.reducedMotion !== undefined && typeof candidate.reducedMotion !== 'boolean')
-    || typeof followWindow !== 'boolean' || typeof stayPut !== 'boolean'
+    || typeof followWindow !== 'boolean' || typeof stayPut !== 'boolean' || typeof alwaysShowCareLabels !== 'boolean'
     || !['off', 'quiet', 'balanced', 'chatty'].includes(String(candidate.commentFrequency))
     || !Array.isArray(candidate.allowedApps) || candidate.allowedApps.length > 30
     || typeof petSize !== 'number' || !Number.isFinite(petSize) || petSize < 0.5 || petSize > 1.5
@@ -70,6 +72,7 @@ export function validateSettings(value: unknown): Settings {
     motionLevel,
     followWindow,
     stayPut,
+    alwaysShowCareLabels,
     commentFrequency: candidate.commentFrequency as Settings['commentFrequency'],
     allowedApps: [...new Set(apps)],
     petSize,
@@ -78,6 +81,13 @@ export function validateSettings(value: unknown): Settings {
     coatColor: coatColor.toLowerCase(),
     accentColor: accentColor.toLowerCase(),
   };
+}
+
+export function validatePreview(value: unknown): CareChoice | null {
+  if (value === null) return null;
+  const choice = [...CARE_PRIMARY, ...CARE_SECONDARY].find(action => action === value);
+  if (!choice) throw new Error('Unknown care preview.');
+  return choice;
 }
 
 export function validateCare(value: unknown): CareAction {

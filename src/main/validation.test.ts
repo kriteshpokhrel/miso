@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/contracts.js';
-import { validateCare, validateIpcSender, validateSettings } from './validation.js';
+import { validateCare, validateIpcSender, validatePreview, validateSettings } from './validation.js';
+
+test('care previews accept only named choices or reset; older settings hide labels until focus', () => {
+  assert.equal(validatePreview('more'), 'more');
+  assert.equal(validatePreview(null), null);
+  for (const value of ['save', 'constructor', { choice: 'feed' }, undefined]) assert.throws(() => validatePreview(value));
+  assert.equal(validateSettings({ ...DEFAULT_SETTINGS, alwaysShowCareLabels: undefined }).alwaysShowCareLabels, false);
+  assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, alwaysShowCareLabels: 'yes' }));
+});
 
 test('IPC rejects destroyed owners without accessing their destroyed native webContents getter', () => {
   const sender = { isDestroyed: () => false, mainFrame: {} };

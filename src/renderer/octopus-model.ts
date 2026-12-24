@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createCompanionKit } from './companion-kit.js';
 import { SoftLimb } from './soft-limb.js';
-import { poseCareHead, type CharacterPose, type PetModel } from './pet-model.js';
+import { createIdlePose, poseCareHead, type CharacterPose, type PetModel } from './pet-model.js';
 import { DEFAULT_SETTINGS } from '../shared/contracts.js';
 
 export function createOctopusModel(): PetModel {
@@ -12,7 +12,7 @@ export function createOctopusModel(): PetModel {
   kit.character.add(head);
   const mantle = kit.coat.surface(head, 'head');
   mantle.name = 'body';
-  const face = kit.face(head, 0.351, 0.562, 1.07, 0.61);
+  const face = kit.face(head, mantle, mantle, 0.351, 0.562, 1.07, 0.61);
   kit.setAppearance(DEFAULT_SETTINGS);
   const cupGeometry = new THREE.TorusGeometry(0.047, 0.014, 6, 12);
   const arms = Array.from({ length: 8 }, (_, index) => {
@@ -29,6 +29,7 @@ export function createOctopusModel(): PetModel {
     });
     return { angle, points, skin, cups, index };
   });
+  const idlePose = createIdlePose();
   let cycle = 0;
   function pose(state: CharacterPose, elapsed: number, delta = 1 / 30): void {
     const frame = kit.update(state, elapsed, delta);
@@ -42,6 +43,7 @@ export function createOctopusModel(): PetModel {
     head.rotation.z += frame.affection * 0.16 + frame.carried * 0.1;
     if (frame.typing) head.rotation.x += 0.13;
     mantle.scale.set(0.834 + sleep * 0.09 + compression * 0.04, 1.025 - sleep * 0.36 + breath - compression * 0.09, 0.614);
+    const gesture = idlePose(head, state, time);
     poseCareHead(head, state);
     face.pose(state, time, frame.lookX, frame.lookY, frame.ease);
     for (const arm of arms) {
@@ -62,7 +64,15 @@ export function createOctopusModel(): PetModel {
           - (1 - t) ** 2 * sleep * 0.3 + Math.max(0, wave) * walk * Math.sin(t * Math.PI) * 0.13
           + greeting * outer * 0.77 + frame.carried * (1 - t) * 0.06;
         let x = Math.sin(arm.angle) * radius;
-        let z = Math.cos(arm.angle) * radius + wave * walk * outer * 0.17;
+        let z = Math.cos(arm.angle) * radius + Math.cos(phase) * walk * t * 0.26;
+        if (front) {
+          z += outer * (gesture.stretch * 0.36 + gesture.dangle * 0.13);
+          y += outer * (arm.index ? -1 : 1) * gesture.swing * 0.19;
+          if (arm.index === 7) {
+            y += gesture.groom * outer * 0.67;
+            x *= 1 - gesture.groom * outer * 0.78;
+          }
+        }
         if (state.mood === 'purring') y += outer * 0.22;
         if (state.mood === 'irritated') { radius += outer * 0.1; x = Math.sin(arm.angle) * radius; y += outer * 0.48; }
         if (frame.airborne) {

@@ -28,6 +28,7 @@ public class MisoGeometry {
     if (h == IntPtr.Zero || h == GetShellWindow() || !IsWindowVisible(h) || IsIconic(h)) return "null";
     Rect r;
     if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(Rect))) != 0 && !GetWindowRect(h, out r)) return "null";
+    if (r.Right < r.Left || r.Bottom < r.Top) return "null";
     return "{\\"bounds\\":{\\"x\\":" + r.Left + ",\\"y\\":" + r.Top + ",\\"width\\":" + (r.Right-r.Left) + ",\\"height\\":" + (r.Bottom-r.Top) + "},\\"maximized\\":" + (IsZoomed(h) ? "true" : "false") + "}";
   }
 }
@@ -47,7 +48,9 @@ export function parseWindowGeometry(value: unknown): WindowGeometry | null {
   const { x, y, width, height } = bounds;
   if (![x, y, width, height].every(item => typeof item === 'number' && Number.isFinite(item) && Math.abs(item) < 1_000_000)
     || typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
-    || width <= 0 || height <= 0) throw new Error('Invalid window bounds.');
+    || width < 0 || height < 0) throw new Error('Invalid window bounds.');
+  // Windows can report an empty frame while a window opens or closes.
+  if (width === 0 || height === 0) return null;
   return { bounds: { x, y, width, height }, maximized: value.maximized };
 }
 

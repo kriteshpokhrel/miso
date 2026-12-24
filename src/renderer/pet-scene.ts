@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { createPetModel } from './pet-models.js';
+import { buddyFor, createBuddy } from './pet-buddy.js';
+import type { CharacterPose } from './pet-model.js';
 import type { Attention, CarePreview, PetMotion, Snapshot } from '../shared/contracts.js';
 import { IDLE_MOTION } from '../shared/contracts.js';
 import { DEFAULT_SPECIES, type SpeciesId } from '../shared/species.js';
@@ -22,6 +24,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
   scene.add(fill);
   let species: SpeciesId = DEFAULT_SPECIES;
   let model = createPetModel(species);
+  let buddy: ReturnType<typeof createBuddy> | undefined;
   scene.add(model.root);
   const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
   let state: Snapshot | undefined;
@@ -45,11 +48,14 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
     try {
       const target = reduced() ? null : preview;
       const yawn = target?.choice === 'sleep' && state.pet.mood !== 'sleeping';
-      model.pose({
+      const pose: CharacterPose = {
+        activity: reduced() || state.careMenuOpen || movement.state !== 'idle' ? null : state.activity ?? null,
         mood: yawn ? 'yawning' : state.pet.mood, moving: movement.state === 'walking', speaking: Boolean(state.comment),
         reducedMotion: reduced(), attention: target?.attention ?? (state.careMenuOpen ? { x: 0, y: 0, nearby: false } : attention), motion: movement,
         ...(target && { preview: { choice: target.choice, strength: 1 - Math.exp(-(time - previewStart) / 95) } }),
-      }, time / 1000, delta);
+      };
+      if (buddy) buddy.pose(pose, time / 1000, delta, camera.right, state.careMenuOpen);
+      else model.pose(pose, time / 1000, delta);
       renderer.render(scene, camera);
     } catch (reason) {
       lost = true;
@@ -61,6 +67,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
     canvas.dataset.ready = 'true';
     canvas.dataset.carePreview = preview?.choice ?? '';
     canvas.dataset.species = species;
+    canvas.dataset.buddy = buddy?.species ?? '';
     const diagnostics = model.diagnostics();
     canvas.dataset.lookX = diagnostics.lookX.toFixed(3);
     canvas.dataset.lookY = diagnostics.lookY.toFixed(3);
@@ -75,7 +82,8 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
   function animate(time: number): void {
     frame = 0;
     if (disposed || lost || document.hidden || !state || !active) return;
-    if (time - previousTime >= 1000 / 30) render(time);
+    const fps = state.onBattery && state.settings.batterySaver ? 15 : 30;
+    if (time - previousTime >= 1000 / fps) render(time);
     if (!reduced() && canAnimate()) frame = requestAnimationFrame(animate);
   }
   function refresh(): void {
@@ -117,6 +125,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
   resize();
   return {
     update(next: Snapshot): void {
+      if (disposed) return;
       const wasReduced = reduced();
       const wasHome = state?.pet.atHome;
       const wasOpen = state?.careMenuOpen;
@@ -124,6 +133,12 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
       if (!next.careMenuOpen || reduced()) {
         preview = null;
         settleUntil = 0;
+      }
+      const partner = next.settings.buddy ? buddyFor(next.pet.species, next.settings.buddySpecies) : undefined;
+      const changed = species !== next.pet.species || buddy?.species !== partner;
+      if (changed) {
+        buddy?.dispose();
+        buddy = undefined;
       }
       if (species !== next.pet.species) {
         const replacement = createPetModel(next.pet.species);
@@ -133,10 +148,11 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
         species = next.pet.species;
         scene.add(model.root);
       }
+      if (partner && !buddy) buddy = createBuddy(scene, model, species, partner);
       movement = next.motion;
       model.setAppearance(next.settings);
       attention = next.attention;
-      if ((!frame && !next.careMenuOpen) || wasOpen !== next.careMenuOpen || wasReduced !== reduced() || wasHome !== next.pet.atHome) refresh();
+      if (changed || (!frame && !next.careMenuOpen) || wasOpen !== next.careMenuOpen || wasReduced !== reduced() || wasHome !== next.pet.atHome) refresh();
     },
     preview(next: CarePreview | null): void {
       if (!state?.careMenuOpen || reduced() || disposed) return;
@@ -153,6 +169,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
       refresh();
     },
     dispose(): void {
+      if (disposed) return;
       disposed = true;
       if (frame) cancelAnimationFrame(frame);
       observer.disconnect();
@@ -160,6 +177,7 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
       preference.removeEventListener('change', refresh);
       canvas.removeEventListener('webglcontextlost', contextLost);
       canvas.removeEventListener('webglcontextrestored', contextRestored);
+      buddy?.dispose();
       model.dispose();
       renderer.dispose();
     },

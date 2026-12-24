@@ -138,5 +138,5 @@ export function createToys(root: THREE.Group, character: THREE.Group, species: S
     goodbye.position.set(-1.08 - p * 0.63, 1.98 + p * 0.7, 0.6);
     goodbye.scale.setScalar(1 - smooth(p, 0.32, 0.85));
   }
-  return { laptop, bowl, ball, house, poseHome };
+  return { laptop, bowl, ball, house, doorColor: lilac.color, poseHome };
 }

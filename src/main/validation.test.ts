@@ -66,8 +66,25 @@ test('settings reject paths, commands, malformed settings and excessive allowlis
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, breakReminders: 'yes' }));
 });
 
+test('pet names are bounded plain text, trimmed and filled in for absent species', () => {
+  const names = validateSettings({ ...DEFAULT_SETTINGS, petNames: { cat: '  Étoile  ', dog: 'a'.repeat(20) } }).petNames;
+  assert.deepEqual(names, { cat: 'Étoile', dog: 'a'.repeat(20), panda: 'Miso', octopus: 'Miso' });
+  for (const petNames of [[], null, 'Miso', { ferret: 'Nim' }, { cat: 3 }, { cat: '  ' }, { dog: 'a'.repeat(21) },
+    { cat: '<b>Kit</b>' }, { cat: 'A\nB' }, { cat: 'A\u202eB' }]) {
+    assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, petNames }));
+  }
+});
+
+test('personality and optional features reject coercion', () => {
+  for (const personality of ['shy', ['balanced'], null, 3]) assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, personality }));
+  for (const key of ['hat', 'scarf', 'glasses', 'backpack', 'seasonal', 'buddy', 'batterySaver']) {
+    assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, [key]: 'false' }));
+  }
+});
+
 test('new preference fields migrate only when absent', () => {
   const legacy = { launchAtLogin: true, commentFrequency: 'quiet', aiEnabled: false, reducedMotion: false, allowedApps: [] };
+  assert.deepEqual(validateSettings(legacy), DEFAULT_SETTINGS);
   assert.equal(validateSettings(legacy).petSize, 1);
   assert.equal(validateSettings(legacy).breakReminders, true);
   assert.equal(validateSettings(legacy).coatColor, DEFAULT_SETTINGS.coatColor);
@@ -79,6 +96,7 @@ test('new preference fields migrate only when absent', () => {
   assert.equal(validateSettings(legacy).petSpecies, 'cat');
   for (const petSpecies of ['hamster', 'tiger', '__proto__', null, ['cat']]) {
     assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, petSpecies }));
+    assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, buddySpecies: petSpecies }));
   }
   for (const motionLevel of ['fast', '', null, true, ['gentle'], {}]) assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, motionLevel }));
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, followWindow: 'yes' }));

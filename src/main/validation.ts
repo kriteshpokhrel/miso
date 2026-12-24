@@ -1,5 +1,5 @@
 import type { CareAction, PetState, Settings } from '../shared/contracts.js';
-import { DEFAULT_SETTINGS } from '../shared/contracts.js';
+import { DEFAULT_SETTINGS, isPetName } from '../shared/contracts.js';
 import { DEFAULT_SPECIES, isSpeciesId } from '../shared/species.js';
 import { CARE_PRIMARY, CARE_SECONDARY, type CareChoice } from '../shared/pet-ui.js';
 
@@ -30,12 +30,34 @@ export function normalizeAppName(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function validatePetNames(value: unknown): Settings['petNames'] {
+  const names = { ...DEFAULT_SETTINGS.petNames };
+  if (value === undefined) return names;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid pet names.');
+  for (const [species, name] of Object.entries(value)) {
+    if (!isSpeciesId(species) || !isPetName(name)) throw new Error('Use a plain-text name of 1 to 20 characters for each pet.');
+    names[species] = name.trim();
+  }
+  return names;
+}
+
 export function validateSettings(value: unknown): Settings {
   if (typeof value !== 'object' || value === null) throw new Error('Settings must be an object.');
   const candidate = value as Record<string, unknown>;
+  const personality = candidate.personality === undefined ? DEFAULT_SETTINGS.personality : candidate.personality;
+  if (personality !== 'balanced' && personality !== 'playful' && personality !== 'sleepy'
+    && personality !== 'independent' && personality !== 'affectionate') throw new Error('Choose a listed personality.');
+  function flag(key: 'hat' | 'scarf' | 'glasses' | 'backpack' | 'seasonal' | 'buddy' | 'batterySaver'): boolean {
+    const setting = candidate[key];
+    if (setting === undefined) return DEFAULT_SETTINGS[key];
+    if (typeof setting !== 'boolean') throw new Error(`Invalid setting: ${key}.`);
+    return setting;
+  }
   const petSize = candidate.petSize === undefined ? 1 : candidate.petSize;
   const breakReminders = candidate.breakReminders === undefined ? true : candidate.breakReminders;
   const petSpecies = candidate.petSpecies === undefined ? DEFAULT_SPECIES : candidate.petSpecies;
+  const buddySpecies = candidate.buddySpecies === undefined ? 'auto' : candidate.buddySpecies;
+  if (buddySpecies !== 'auto' && !isSpeciesId(buddySpecies)) throw new Error('Choose a supported buddy.');
   const motionLevel = candidate.motionLevel === undefined
     ? candidate.reducedMotion === true ? 'still' : 'gentle' : candidate.motionLevel;
   const followWindow = candidate.followWindow === undefined ? true : candidate.followWindow;
@@ -67,6 +89,16 @@ export function validateSettings(value: unknown): Settings {
   }
   return {
     petSpecies,
+    petNames: validatePetNames(candidate.petNames),
+    personality,
+    hat: flag('hat'),
+    scarf: flag('scarf'),
+    glasses: flag('glasses'),
+    backpack: flag('backpack'),
+    seasonal: flag('seasonal'),
+    buddy: flag('buddy'),
+    buddySpecies,
+    batterySaver: flag('batterySaver'),
     launchAtLogin: candidate.launchAtLogin,
     aiEnabled: candidate.aiEnabled,
     motionLevel,

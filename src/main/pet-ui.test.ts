@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CARE_CENTER_Y, CARE_HEIGHT, careOrbit, petUiBounds } from '../shared/pet-ui.js';
+import { CARE_HEIGHT, careOrbit, petUiBounds } from '../shared/pet-ui.js';
+
+test('both wheel orientations space adjacent targets equally and tighten the arc at Tiny', () => {
+  for (const below of [true, false]) for (const scale of [0.5, 0.7, 1, 1.3, 1.5]) {
+    const points = Array.from({ length: 5 }, (_, i) => careOrbit(i, 430, below, 270, scale));
+    const gaps = points.slice(1).map((p, i) => Math.hypot(p.x - points[i]!.x, p.y - points[i]!.y));
+    assert.ok(Math.min(...gaps) > 72);
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.001);
+    assert.equal(points[2]!.x, 215);
+    if (scale === 0.5) assert.ok(points[0]!.x > careOrbit(0).x);
+  }
+});
 
 test('both five-button arcs fit narrow and short work areas with room for labels', () => {
   for (const [width, height, below] of [[430, CARE_HEIGHT, false], [300, 165, true], [300, 190, false]] as const) {
     const points = Array.from({ length: 5 }, (_, index) => careOrbit(index, width, below, height));
     assert.equal(points[2]!.y > points[0]!.y, below);
     for (const point of points) {
-      assert.ok(point.y <= CARE_CENTER_Y + 1e-8);
       assert.ok(point.x - 34 >= 0 && point.x + 34 <= width);
       assert.ok(point.y - 32 >= 0 && point.y + 58 <= height);
     }
@@ -25,7 +35,8 @@ test('Tiny scales only the creature, not care or speech UI or its stored positio
   const regular = petUiBounds({ x: 700, y: 780, width: 300, height: 300 }, area, 1, 64);
   assert.deepEqual(tiny, original);
   assert.equal(small.care.width, regular.care.width);
-  assert.equal(small.care.height, regular.care.height);
+  assert.ok(small.care.height < regular.care.height);
+  assert.equal(small.care.y + careOrbit(2, small.care.width, false, small.care.height, 0.5).y, tiny.y - 29);
   assert.equal(small.speech.width, regular.speech.width);
   assert.equal(small.speech.height, regular.speech.height);
   assert.equal(small.speechBelow, false);

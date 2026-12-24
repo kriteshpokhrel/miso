@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Mesh, type Object3D } from 'three';
+import { Box3, Mesh, Vector3, type Object3D } from 'three';
+import { WALK_CYCLE_PIXELS } from './cat-gait.js';
 import { createPetModel } from './pet-models.js';
 import type { CharacterPose } from './pet-model.js';
 import { blinkClosure } from './pet-eyes.js';
@@ -8,6 +9,39 @@ import { blinkClosure } from './pet-eyes.js';
 const idle: CharacterPose = { mood: 'idle', moving: false, speaking: false, reducedMotion: false,
   attention: { x: 0, y: 0, nearby: false } };
 const companions = ['dog', 'panda', 'octopus'] as const;
+
+test('dog and panda stance feet cancel travel in either direction, then settle flat', () => {
+  for (const species of ['dog', 'panda'] as const) for (const direction of [-1, 1] as const) {
+    const model = createPetModel(species);
+    try {
+      const paw = find(model.root, 'paw-0');
+      const walking = { ...idle, moving: true, motion: { state: 'walking' as const, direction, speed: WALK_CYCLE_PIXELS, progress: 0 } };
+      const planted: number[] = [];
+      for (let i = 0; i < 90; i++) {
+        model.pose(walking, i / 30, 1 / 30);
+        if (i === 63 || i === 77) planted.push(paw.getWorldPosition(new Vector3()).x + direction * i / 30 * WALK_CYCLE_PIXELS * 2.82 / 236);
+        if (i === 83) assert.notEqual(paw.rotation.x, 0);
+      }
+      assert.ok(Math.abs(planted[1]! - planted[0]!) < 0.00001);
+      model.pose({ ...idle, reducedMotion: true }, 4);
+      assert.equal(Math.abs(paw.rotation.x), 0);
+    } finally { model.dispose(); }
+  }
+});
+
+test('stretch lowers each head but cannot animate a reduced-motion pet', () => {
+  for (const species of ['cat', ...companions] as const) {
+    const model = createPetModel(species);
+    try {
+      const height = (time: number, reducedMotion: boolean) => {
+        model.pose({ ...idle, activity: 'stretch', reducedMotion }, time);
+        return find(model.root, 'head').position.y;
+      };
+      assert.ok(height(0, false) - height(2.5, false) > 0.3);
+      assert.equal(height(4, true), height(6, true));
+    } finally { model.dispose(); }
+  }
+});
 
 test('all cottage doors open before entry and close for the goodbye, with no puff in Still', () => {
   for (const species of ['cat', ...companions] as const) {

@@ -18,7 +18,7 @@ test('a normal window offers a bounded top-edge perch; maximized or cramped wind
   const area = { x: -1600, y: 0, width: 1600, height: 1000 };
   const active = { bounds: { x: -1400, y: 400, width: 800, height: 400 }, maximized: false };
   const ledge = walkingSurface(area, 300, active, true);
-  assert.equal(ledge.y, 100);
+  assert.equal(ledge.y, 111);
   assert.equal(ledge.perched, true);
   assert.ok(ledge.min >= area.x && ledge.max <= -300);
   for (const window of [null, { ...active, maximized: true }, { ...active, bounds: { ...active.bounds, y: 100 } }]) {
@@ -28,7 +28,19 @@ test('a normal window offers a bounded top-edge perch; maximized or cramped wind
   const tight = walkingSurface(area, 300, { ...active, bounds: { ...active.bounds, y: 250 } }, true);
   assert.equal(tight.perched, true);
   assert.equal(tight.compact, true);
-  assert.equal(tight.y, 14);
+  assert.equal(tight.y, 25);
+});
+
+test('visible soles meet a restored window at every scale without pushing the head above the display', () => {
+  const area = { x: 0, y: -900, width: 1440, height: 900 };
+  for (const scale of [0.5, 1, 1.5]) for (const octopus of [false, true]) {
+    const height = (octopus ? 230 : 225) * scale;
+    const bounds = { x: 120, y: area.y + height, width: 720, height: 300 };
+    const surface = (y: number) => walkingSurface(area, 300 * scale, { bounds: { ...bounds, y }, maximized: false }, true, octopus);
+    assert.equal(surface(bounds.y - 1).perched, false);
+    assert.equal(surface(bounds.y).y, area.y);
+    assert.equal(surface(bounds.y + 300).y + height + 64 * scale, bounds.y + 300);
+  }
 });
 
 test('a substantial drop accelerates downwards, does not hop upwards and lands exactly', () => {

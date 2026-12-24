@@ -7,12 +7,20 @@ export function walkBob(cycle: number): number {
   return (1 - Math.cos(cycle * Math.PI * 4)) / 2;
 }
 
-export function pawStep(cycle: number): { forward: number; lift: number } {
+export function pawStep(cycle: number, weight = 1) {
   const phase = ((cycle % 1) + 1) % 1;
   const stance = 0.7;
-  if (phase < stance) return { forward: 0.21 - phase / stance * 0.42, lift: 0 };
-  const swing = (phase - stance) / (1 - stance);
-  return { forward: -0.21 + (swing * swing * (3 - 2 * swing)) * 0.42, lift: Math.sin(swing * Math.PI) * 0.14 };
+  const swing = Math.max(0, (phase - stance) / (1 - stance));
+  // Keep the ground velocity through toe-off and touchdown; recover one
+  // stride only while airborne. A flat lift tangent avoids a hard stomp.
+  const recovery = swing * swing * (3 - 2 * swing);
+  const arc = Math.sin(swing * Math.PI) ** 2 * weight;
+  return { forward: (0.21 - 0.6 * phase + 0.6 * recovery) * weight,
+    lift: arc * 0.16, roll: arc * (0.48 - 0.78 * swing) };
+}
+
+export function strideWeight(blend: number, yaw: number): number {
+  return blend * Math.min(1, Math.abs(yaw) / WALK_YAW);
 }
 
 export function legJoint(hipY: number, hipZ: number, footY: number, footZ: number, bend: -1 | 1) {

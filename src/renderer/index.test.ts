@@ -70,6 +70,7 @@ function state(): Snapshot {
     model: { phase: 'not-installed', downloadedBytes: 0, totalBytes: 100 },
     modelInfo: { id: 'test', name: 'Test local model', sizeBytes: 100, license: 'Test license', licenseUrl: 'https://example.invalid/license', sourceUrl: 'https://example.invalid/model', resourceNote: 'Test resource disclosure' },
     comment: null, error: null, platform: 'win32', packaged: false, moving: false,
+    activity: null, onBattery: false, focusUntil: 0, appCommentsUnavailable: false,
     careMenuOpen: false, careBelow: false, careKeyboard: false, speechBelow: false, speechAnchor: 140,
     attention: { x: 0, y: 0, nearby: false }, motion: { ...IDLE_MOTION }, systemReducedMotion: false, windowFollowing: 'Desktop',
   };
@@ -103,6 +104,7 @@ function mount(overrides: Partial<MisoApi> = {}, settingsView: boolean | 'care' 
     onCarePreview: () => () => {},
     setStayPut: async () => nextSnapshot,
     setFollowing: async () => nextSnapshot,
+    setFocus: async () => nextSnapshot,
     goHome: async () => {},
     restore: async () => {},
     openSettings: async () => {},
@@ -131,6 +133,97 @@ function mount(overrides: Partial<MisoApi> = {}, settingsView: boolean | 'care' 
   });
   return { get, calls, previews, windowEvents, advance(ms: number) { now += ms; }, emit(snapshot: Snapshot) { nextSnapshot = snapshot; listener(snapshot); } };
 }
+
+test('companion names and wardrobe preview independently of saved state and pending saves', async () => {
+  let finish!: () => void;
+  let sent!: Settings;
+  const ui = mount({ updateSettings: settings => {
+    sent = settings;
+    return new Promise(resolve => { finish = () => resolve({ ...state(), settings }); });
+  } });
+  await settle();
+  const name = ui.get('pet-name');
+  name.value = ' Maple ';
+  name.dispatch('input');
+  ui.get('choose-dog').dispatch('click');
+  assert.equal(name.value, 'Miso');
+  name.value = 'Bean';
+  name.dispatch('input');
+  ui.get('personality').value = 'playful';
+  ui.get('personality').dispatch('change');
+  for (const id of ['hat', 'scarf', 'glasses', 'backpack', 'seasonal', 'buddy', 'battery-saver']) {
+    ui.get(id).checked = id !== 'battery-saver';
+    ui.get(id).dispatch('change');
+  }
+  assert.equal(ui.get('buddy-choice').hidden, false);
+  ui.get('buddy-species').value = 'panda';
+  ui.get('buddy-species').dispatch('change');
+  ui.emit(state());
+  assert.equal(ui.previews.at(-1)!.snapshot.settings.buddySpecies, 'panda');
+  assert.match(ui.get('coat-preview').attributes['aria-label']!, /Bean the dog/);
+  assert.match(ui.get('presence-text').textContent, /^Miso/);
+  assert.equal(ui.previews.at(-1)!.snapshot.settings.hat, true);
+  ui.get('settings-form').dispatch('submit');
+  assert.equal(sent.petNames.cat, 'Maple');
+  assert.equal(sent.personality, 'playful');
+  assert.equal(sent.buddySpecies, 'panda');
+  assert.ok(sent.hat && sent.scarf && sent.glasses && sent.backpack && sent.seasonal && sent.buddy && !sent.batterySaver);
+  name.value = 'Mochi';
+  name.dispatch('input');
+  finish();
+  await settle();
+  assert.equal(sent.petNames.dog, 'Bean');
+  assert.equal(name.value, 'Mochi');
+  assert.equal(ui.get('save-button').disabled, false);
+});
+
+test('invalid names return to the affected pet instead of submitting a hidden error', async () => {
+  const ui = mount();
+  await settle();
+  ui.get('pet-name').value = ' ';
+  ui.get('pet-name').dispatch('input');
+  ui.get('choose-dog').dispatch('click');
+  ui.get('company-page').dispatch('click');
+  ui.get('settings-form').dispatch('submit');
+  assert.equal(ui.calls.length, 0);
+  assert.equal(ui.get('choose-cat').attributes['aria-checked'], 'true');
+  assert.equal(ui.get('pet-name').focused, true);
+  assert.equal(ui.get('name-error').hidden, false);
+});
+
+test('focus starts and ends immediately without saving or replacing preferences', async () => {
+  const calls: number[] = [];
+  const ui = mount({ setFocus: async minutes => {
+    calls.push(minutes);
+    return { ...state(), focusUntil: minutes ? Date.now() + minutes * 60000 : 0 };
+  } });
+  await settle();
+  ui.get('buddy').checked = true;
+  ui.get('buddy').dispatch('change');
+  ui.get('company-page').dispatch('click');
+  for (const minutes of [25, 50]) {
+    ui.get(`focus-${minutes}`).dispatch('click');
+    await settle();
+    assert.match(ui.get('focus-status').textContent, /until \d/);
+    assert.equal(ui.get('focus-end').hidden, false);
+    ui.get('focus-end').dispatch('click');
+    await settle();
+    assert.equal(ui.get('focus-end').hidden, true);
+  }
+  assert.deepEqual(calls, [25, 0, 50, 0]);
+  assert.equal(ui.calls.length, 0);
+  assert.equal(ui.get('buddy').checked, true);
+});
+
+test('care announces the saved name of the active species', async () => {
+  const ui = mount({}, 'care');
+  await settle();
+  const next = state();
+  next.settings.petNames = { ...next.settings.petNames, dog: 'Pippin' };
+  ui.emit({ ...next, pet: { ...next.pet, species: 'dog' }, careMenuOpen: true });
+  assert.equal(ui.get('pet-menu').attributes['aria-label'], 'Care for Pippin');
+  assert.equal(ui.get('care-play').attributes['aria-label'], 'Play with Pippin');
+});
 
 test('snapshot updates preserve preference drafts and edits made during save', async () => {
   let resolveSave!: (value: Snapshot) => void;
@@ -300,6 +393,15 @@ test('a stationary tap pets and failed care calls report errors without locking 
   assert.match(ui.get('pet-error').textContent, /Desktop connection lost/);
   assert.equal(ui.get('cat').attributes['aria-busy'], 'false');
   assert.equal(ui.get('cat').hasPointerCapture(1), false);
+});
+
+test('shared errors are not duplicated across the Care Wheel or speech popup', async () => {
+  for (const view of ['care', 'speech'] as const) {
+    const ui = mount({}, view);
+    await settle();
+    ui.emit({ ...state(), error: 'Could not save Miso', careMenuOpen: view === 'care' });
+    assert.equal(ui.get(`${view}-error`).hidden, true);
+  }
 });
 
 test('pet window never duplicates native speech even when comments are supplied', async () => {
@@ -649,6 +751,22 @@ test('closing a pending care menu cannot reopen it or leave native motion paused
   assert.deepEqual(requests, [true, false]);
   assert.equal(ui.get('pet-menu').hidden, true);
 });
+test('Follow explains draft conflicts before saving and across snapshots', async () => {
+  const ui = mount();
+  await settle();
+  ui.get('follow-window').checked = true;
+  ui.get('follow-window').dispatch('change');
+  ui.get('stay-put').checked = true;
+  ui.get('stay-put').dispatch('change');
+  ui.emit(state());
+  assert.match(ui.get('window-follow-status').textContent, /Stay in place/);
+  ui.get('stay-put').checked = false;
+  ui.get('stay-put').dispatch('change');
+  ui.get('motion-level').value = 'still';
+  ui.get('motion-level').dispatch('change');
+  assert.match(ui.get('window-follow-status').textContent, /Gentle or Lively/);
+});
+
 test('motion-level and following drafts survive navigation and snapshots; preview never inherits travel', async () => {
   const ui = mount();
   await settle();
@@ -656,7 +774,15 @@ test('motion-level and following drafts survive navigation and snapshots; previe
   ui.get('motion-level').dispatch('change');
   ui.get('follow-window').checked = false;
   ui.get('follow-window').dispatch('change');
+  ui.get('style-page').dispatch('click');
+  assert.equal(ui.previews.at(-1)?.active, true);
+  ui.get('movement-page').dispatch('click');
+  assert.equal(ui.get('movement-panel').hidden, false);
+  assert.equal(ui.previews.at(-1)?.active, false);
   ui.get('company-page').dispatch('click');
+  assert.equal(ui.get('messages-panel').hidden, false);
+  assert.equal(ui.get('model-section').hidden, true);
+  ui.get('privacy-page').dispatch('click');
   assert.equal(ui.get('model-section').hidden, false);
   assert.equal(ui.get('coat-panel').hidden, true);
   const walking = state();
@@ -672,6 +798,38 @@ test('motion-level and following drafts survive navigation and snapshots; previe
   await settle();
   assert.equal(ui.calls[0]?.motionLevel, 'lively');
   assert.equal(ui.calls[0]?.followWindow, false);
+});
+
+test('Shift at pointer-down selects a ball throw only after crossing the drag threshold', async () => {
+  const starts: unknown[][] = [];
+  const ui = mount({ startDrag: async (...args) => { starts.push(args); } }, false);
+  await settle();
+  const cat = ui.get('cat');
+  cat.dispatch('pointerdown', { shiftKey: true });
+  cat.dispatch('pointermove', { screenX: 103 });
+  assert.deepEqual(starts, []);
+  cat.dispatch('pointermove', { screenX: 104 });
+  cat.dispatch('pointerup');
+  await settle();
+  cat.dispatch('pointerdown');
+  cat.dispatch('pointermove', { screenX: 110, shiftKey: true });
+  cat.dispatch('pointerup');
+  await settle();
+  assert.deepEqual(starts, [[true], []]);
+});
+
+test('cancelling a Shift drag does not throw or move the pet', async () => {
+  const ends: unknown[][] = [];
+  const ui = mount({ endDrag: async (...args) => { ends.push(args); }, dragPet: async () => assert.fail('unexpected move') }, false);
+  await settle();
+  const cat = ui.get('cat');
+  cat.dispatch('pointerdown', { shiftKey: true });
+  cat.dispatch('pointermove', { screenX: 110 });
+  await settle();
+  cat.dispatch('pointercancel');
+  await settle();
+  assert.deepEqual(ends, [[true]]);
+  assert.equal(cat.dataset.aiming, 'false');
 });
 
 test('dragging captures the pointer, throttles movement, passes no coordinates and never pets', async () => {

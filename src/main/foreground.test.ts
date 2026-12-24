@@ -34,6 +34,17 @@ test('Windows polls reuse a reader until explicitly stopped, then create a fresh
   } finally { stopForegroundLookup(); }
 });
 
+test('a gap between foreground apps skips one comment and keeps the reader available', async context => {
+  let response = '';
+  const read = context.mock.method(WindowsLineReader.prototype, 'read', async () => response);
+  try {
+    assert.equal(await foregroundAppName('win32'), null);
+    response = 'Code.exe';
+    assert.equal(await foregroundAppName('win32'), 'code.exe');
+    assert.equal(read.mock.calls[0]!.this, read.mock.calls[1]!.this);
+  } finally { stopForegroundLookup(); }
+});
+
 test('invalid foreground names dispose their helper and allow a fresh lookup', async context => {
   let response = 'PRIVATE/path';
   const read = context.mock.method(WindowsLineReader.prototype, 'read', async () => response);

@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { createToys } from './toy-kit.js';
 import type { CoatColors } from '../shared/contracts.js';
 import { DEFAULT_SETTINGS, IDLE_MOTION } from '../shared/contracts.js';
-import { legJoint, pawStep, walkBob, WALK_CYCLE_PIXELS, WALK_YAW } from './cat-gait.js';
+import { legJoint, pawStep, strideWeight, walkBob, WALK_CYCLE_PIXELS, WALK_YAW } from './cat-gait.js';
 import { ContinuousLeg } from './cat-leg.js';
 import { SoftLimb } from './soft-limb.js';
 import { contactShadow, createStage, sculptCoat } from './pet-sculpt.js';
 import { createEyes } from './pet-eyes.js';
 import { createLift } from './pet-lift.js';
-import { poseCareHead, type CharacterPose } from './pet-model.js';
+import { createWardrobe } from './pet-wardrobe.js';
+import { createIdlePose, poseCareHead, type CharacterPose, type PetAppearance } from './pet-model.js';
 export type { CharacterPose } from './pet-model.js';
 
 export function createCatModel() {
@@ -90,9 +91,11 @@ export function createCatModel() {
   plume.material = [fur, markings];
 
   const head = new THREE.Group();
+  head.name = 'head';
   head.position.set(0, 1.63, 0.035);
   character.add(head);
-  coat.surface(head, 'head').scale.set(0.91, 0.79, 0.64);
+  const skull = coat.surface(head, 'head');
+  skull.scale.set(0.91, 0.79, 0.64);
   const ears = [-1, 1].map(side => {
     const ear = new THREE.Group();
     ear.position.set(side * 0.62, 0.58, -0.01);
@@ -110,7 +113,8 @@ export function createCatModel() {
     inner.position.set(0, -0.015, 0.12);
     return ear;
   });
-  const expression = createEyes(head, mesh, ink, browFur, 0.383, 0.586, 1.18);
+  const eyeFit = [0.383, 0.586, 1.18] as const;
+  const expression = createEyes(head, mesh, ink, browFur, ...eyeFit);
   const { eyes } = expression;
   materials.push(expression.material);
   oval(head, ink, [0, -0.214, 0.729], [0.071, 0.047, 0.041]);
@@ -125,7 +129,9 @@ export function createCatModel() {
     }
   }
 
-  const { laptop, bowl, ball, house, poseHome } = createToys(root, character, 'cat', mesh, material);
+  const toys = createToys(root, character, 'cat', mesh, material);
+  const { laptop, bowl, ball, house, poseHome } = toys;
+  const wardrobe = createWardrobe('cat', head, skull, body, toys, ...eyeFit, mesh, material);
   const hearts = new THREE.Group();
   character.add(hearts);
   for (const [x, y, size] of [[-1.06, 1.95, 0.15], [1.01, 2.27, 0.12]]) {
@@ -146,6 +152,7 @@ export function createCatModel() {
   let affection = 0;
   let lookX = 0;
   let lookY = 0;
+  const idlePose = createIdlePose();
   let stridePhase = 0;
   let walkBlend = 0;
   let eatingBlend = 0;
@@ -160,6 +167,10 @@ export function createCatModel() {
     coat.paint(fur.color, markings.color);
   }
   setCoat(DEFAULT_SETTINGS);
+  function setAppearance(settings: PetAppearance): void {
+    setCoat(settings);
+    wardrobe.dress(settings);
+  }
   function pose(state: CharacterPose, elapsed: number, delta = 1 / 30): void {
     const motion = !state.reducedMotion;
     const time = motion ? elapsed : 0;
@@ -210,7 +221,9 @@ export function createCatModel() {
     body.position.set(-sleepBlend * 0.35, 0.67 + walkBlend * 0.25 + breath + walkLift * 0.008 - restBlend * 0.13 - sleepBlend * 0.13 - compression * 0.4, -walkBlend * 0.12);
     body.scale.set(0.61 - walkBlend * 0.15 + restBlend * 0.035 + sleepBlend * 0.1, 0.67 - walkBlend * 0.17 - restBlend * 0.15 - sleepBlend * 0.12 - compression, 0.46 + walkBlend * 0.29 + restBlend * 0.07 + sleepBlend * 0.1);
     contact.shadow.visible = !airborne && !home;
-    torso.rotation.y = lookX * 0.09;
+    const weight = strideWeight(walkBlend, character.rotation.y);
+    body.rotation.z = Math.sin(stridePhase * Math.PI * 2) * weight * 0.035;
+    torso.rotation.y = lookX * 0.09 * (1 - walkBlend);
     head.position.x = sleepBlend * 0.52 + affection * Math.sin(time * 2.4) * 0.074;
     head.position.y = 1.63 + eatingBlend * (-0.58 + Math.sin(time * 5) * 0.035) + breath - walkBlend * 0.1
       + walkLift * 0.004 - restBlend * 0.23 - sleepBlend * 0.63 - compression * 0.9 + yawn * 0.07 - (entering ? doorwayTurn * 0.18 : 0);
@@ -224,7 +237,11 @@ export function createCatModel() {
     tail.rotation.z = sleepBlend + (motion ? Math.sin(time * (grumpy ? 11 : 2)) * (grumpy ? 0.35 : 0.06) : 0);
     tail.rotation.y = restBlend * 0.75;
     tail.rotation.x = walkBlend * -0.68 + (motion ? Math.sin(time * 1.65) * 0.13 : 0);
+    const gesture = idlePose(head, state, time);
+    body.scale.z += gesture.stretch * 0.19;
+    body.position.y -= gesture.stretch * 0.11;
     poseCareHead(head, state);
+    wardrobe.pose(walkBlend);
     expression.pose(state, time, lookX, lookY, happy || sleeping || yawn >= 0.3, restBlend, ease);
     ears.forEach((ear, index) => {
       const side = index === 0 ? -1 : 1;
@@ -246,6 +263,8 @@ export function createCatModel() {
         : playing && motion ? -0.55 + Math.sin(time * 3 + index * Math.PI) * 0.5 : stride * side * 0.42;
       arm.rotation.z = scared ? side * (1.35 + Math.sin(time * 17 + index) * 0.18) : typing ? side * 0.12 : airborne ? side * 0.18 : playing ? side * -0.3 : 0;
       arm.rotation.x += sleepBlend * (-1.3 - arm.rotation.x);
+      arm.rotation.x -= gesture.stretch * 0.97 + (index === 0 ? gesture.groom * 1.78 : 0);
+      arm.rotation.z += index === 0 ? gesture.groom * 0.39 : 0;
       const armX = side * (0.44 - walkBlend * 0.15 - restBlend * 0.13 - (typing ? 0.1 : 0));
       const armY = 0.89 - walkBlend * 0.27 - restBlend * 0.43 + Math.max(0, stride * side) * 0.08 - carried * 0.09 - (typing ? 0.11 : 0);
       arm.position.set(armX + sleepBlend * ((index === 0 ? 0.2 : 0.65) - armX), armY + sleepBlend * (0.22 - armY), 0.23 + walkBlend * 0.25 + sleepBlend * 0.17);
@@ -258,10 +277,17 @@ export function createCatModel() {
       foot.position.x = (index === 0 ? -0.43 : 0.43) * (1 - sleepBlend) + (-0.58 + index * 0.3) * sleepBlend;
       foot.position.y = 0.15 + (jumping ? inFlight ? 0.16 : 0 : airborne ? 0.12 : 0);
       foot.rotation.x = airborne ? 0.35 : step * 0.15;
+      const kick = gesture.swing * (index ? 1 : -1);
+      foot.position.z += gesture.dangle * 0.17 + kick * 0.10;
+      foot.position.y += kick * 0.055;
+      foot.rotation.x += gesture.dangle * 0.32 + kick * 0.22;
+      foot.scale.y = 0.17 + gesture.dangle * 0.04;
     });
     legs.forEach(leg => {
-      const step = pawStep(walking ? stridePhase + leg.offset : 0.35);
+      const step = pawStep(stridePhase + leg.offset, weight);
       leg.group.visible = walkBlend >= 0.4;
+      leg.foot.rotation.x = step.roll;
+      leg.hip.y = 0.74 + walkLift * 0.008 + leg.hip.x * body.rotation.z;
       leg.foot.position.set(leg.hip.x, 0.12 + step.lift, leg.hip.z + step.forward);
       const joint = legJoint(leg.hip.y, leg.hip.z, leg.foot.position.y, leg.foot.position.z, leg.bend);
       knee.set(leg.hip.x, joint.y, joint.z);
@@ -290,5 +316,5 @@ export function createCatModel() {
       accent: markings.color.getHexString(), foodVisible: bowl.visible, homeVisible: house.visible };
   }
   return { root, character, house, torso, head, eyes, arms, feet, legs, ears, mouth, smile, frown, laptop, ball, bowl, hearts, sleep, pose,
-    setCoat, setAppearance: setCoat, diagnostics, coatMaterials: { fur, markings }, dispose };
+    setCoat, setAppearance, diagnostics, coatMaterials: { fur, markings }, dispose };
 }

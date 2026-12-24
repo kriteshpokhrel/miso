@@ -6,17 +6,17 @@ An original, sculpted cat keeps company on a transparent desktop stage. Rounded 
 
 - **Pet (Experience):** a 300 × 300 transparent scene with only the character. The WebGL canvas occupies the lower 280 × 236 area. There is no persistent desktop toolbar or opaque scene backdrop. Explicit native main-process `setBounds` and `setZoomFactor` implement the saved pet size; the renderer never scales the model from that setting.
 - **Care and speech:** temporary transparent `?view=care` and `?view=speech` native windows retain zoom 1, independent of pet scale. Care uses a 430 × 270 reversible arc with 60px targets (48px on narrow displays) and 12px labels. Speech uses a 280 × 124 area with 13px text and a locally anchored tail. Main clamps placement without resizing/moving the pet. Speech ignores clicks and never takes focus. Neither auxiliary view creates a 3D scene.
-- **Preferences (Operate):** `?view=settings` selects a quiet utility sheet with a persistent Pets/General sidebar. Pets combines distinct companion radio choices, the actual selected model's draft preview, coat customization and size/behavior. General contains startup, process-name privacy and optional model setup. A brief gesture guide introduces tapping/dragging and surrounding care icons. A sticky Save bar stays reachable on compact windows; no dashboard cards.
+- **Preferences (Operate):** `?view=settings` keeps five destinations and Save changes outside the scrolling pane. My pet pairs an arched lilac portrait with species, name, personality and buddy controls, followed by a shortcut guide. Style shares the portrait for coat and accessory edits. Movement groups size, activity, Follow and Stay. General covers focus, startup, battery, care labels and messages. Privacy isolates app recognition and optional local model management.
 - No external fonts, images, network requests or navigable remote links. Model license/source URLs are plain text.
 
 ## Implemented tokens
 
 | Role | Value |
 | --- | --- |
-| Settings paper | `#faf7f1` |
+| Settings paper | `#fffcf8` |
 | Primary slate-green ink | `#293d37` |
 | Secondary ink | `#52665d` |
-| Separator | `#cbd6cc` |
+| Settings separator | `#dedfd8` |
 | Sage action | `#365b48` |
 | Sculpted lilac material | `#bda6df` |
 | Peach preset fur | `#d99576` |
@@ -25,7 +25,7 @@ An original, sculpted cat keeps company on a transparent desktop stage. Rounded 
 | Keyboard focus | `#6a4290`, 3px outline |
 | Error surface / ink | `#fff0ec` / `#842e2d` |
 
-System UI typography is 13px, with 12px supporting copy, 16px section headings and a 28px Miso wordmark. Controls use 5–7px corners. Spacing follows compact 4–8px relationships, 12–16px control groups and 24–28px section separation. Spacing and headings organize settings; avoid redundant row/fieldset/section rules and never run dividers through fields.
+Settings use system UI type at 14px (13px compact), 12px supporting copy, 16px section headings and a 21px title. Controls use 5–7px corners. Spacing follows compact 4–8px relationships, 12–16px control groups and 24–28px section separation. Dividers separate adjacent rows without crossing fields.
 
 ## Character and interaction
 
@@ -39,7 +39,9 @@ Walking rotates sideways and uses four continuous tapered leg surfaces driven by
 
 Nearby cursor attention composes with the mood, rather than replacing it: smoothed head yaw/pitch and separate pupil offsets make the cat look toward the user. Main computes bounded normalized direction within 1.5 window widths of the pet, at most 10Hz. It stops while hidden, home, asleep, dragging or reduced-motion enabled. Raw global cursor coordinates never enter the renderer, storage or inference.
 
-A stationary tap pets, or wakes a sleeping pet. Right-click, Enter, Space, Shift+F10, Menu or assistive activation opens the Care Wheel. Sleep/Wake, Feed, Play, Pet and More keep their places left to right, even below the pet. More replaces them with Stay/Roam, Follow, Home, Settings and Back. The illustrated food and toy change with species. Arrows wrap within a page; Home/End jump to the ends. Escape requests pet focus; Tab, outside input and blur dismiss without reclaiming focus. Labels appear on hover or keyboard focus, or always after saving the preference.
+A stationary tap pets, or wakes a sleeping pet. Right-click, Enter, Space, Shift+F10, Menu or assistive activation opens the Care Wheel. Sleep/Wake, Feed, Play, Pet and More keep their places left to right, even below the pet. More replaces them with Stay/Roam, Follow, Home, Settings and Back. The illustrated food and toy change with species. Arrows wrap within a page; Home/End jump to the ends. Escape requests pet focus; Tab, outside input and blur dismiss without reclaiming focus. Labels appear on hover or keyboard focus, or always after saving the preference. Follow always shows its on/off state. Both pages use equal center-to-center distances along the arc; Tiny tightens the arc without shrinking the targets.
+
+Shift-drag from an awake, roaming pet and release toward the destination to toss a ball on the current display. The pet chases it to the floor and plays on catching it. A cancelled gesture, opening care or going Home stops play. Idle moments include a long stretch, paw grooming, and, when perched, looking down and swinging feet. Walking uses tapered ankles, folded rear hocks, toe roll during swing and a flat contact phase. The octopus reaches and lifts its arms out of phase.
 
 The pastel buttons settle in 220ms. Travel and ordinary drawing pause; pointing or focusing briefly directs the pet's eyes, with a sniff, forward lean, tilt or yawn. No preview changes needs or starts an action. Still and system reduced motion skip these animations. An interrupted hop resumes on close.
 
@@ -53,13 +55,19 @@ Dragging captures the pointer. A four-screen-pixel movement threshold separates 
 
 Preferences are explicit-save. Each changed field has a revision; live snapshots update clean fields without replacing in-progress edits or rebuilding the DOM. Edits made during a save remain unsaved. Invalid process names are associated with the textarea, which receives focus on failed submission. Client validation matches main's 30-name/80-character process-name limits.
 
-Playful labels retain plain descriptions: **Morning pounce** is launch at sign-in; **Talkativeness** is comment frequency; **Paw pace** is Still/Gentle/Lively; **A window seat** follows the active top edge; **Stay, please** pins position without suppressing animation or manual carrying; **Pocket or pounce?** offers 50–100% in 10% steps plus 130% and 150%; **Stretch those paws** enables a reminder after 45 minutes together, paused at home. Preferences use revision-safe saves. Care's named Stay/Roam toggle persists pinning without settings privileges; Roam switches Still to Gentle when necessary, while system reduced motion still wins.
+Use plain action labels. **Activity level** offers Still/Gentle/Lively. **Stay in place** pins position without suppressing animation or manual carrying. **Pet size** offers 50–100% in 10% steps plus 130% and 150%. **Break reminders** suggest a pause after 45 active minutes. Care's named Stay/Roam toggle persists pinning without settings privileges; Roam switches Still to Gentle when necessary, while system reduced motion still wins.
 
-Sidebar labels are species-neutral text with restrained sage selection, not animal icons or dark blocks. General offers opt-in, platform-specific app checkboxes plus a collapsed custom process-name field; it neither scans installed apps nor broadens a saved alias when another setting changes.
+**My pet** remembers one name per species. Personality is shared: Playful explores more often, Sleepy rests more, Independent skips hungry cursor following, and Affectionate sometimes purrs unprompted. Balanced is the default. Hat, scarf, glasses and backpack layer independently. Seasonal touches use local calendar months for a snowflake, blossom, sun or leaf pin, matching colors and cottage decorations. Extras start off.
 
-**Pets** preserves the quiet sage world. Registry-generated Cat/Dog/Panda/Octopus choices form a radio group above the neutral live preview, distinct from ordinary setting rows; arrows/Home/End select and focus. Pattern/native color controls sit beside the preview and stack on narrow windows. Named Lilac cream, Cocoa cream, Peach milk and Storm cloud swatches have pressed-state semantics. Single tone uses one fur color; dual tone recolors species-appropriate accents. Eyes, nose, cheeks, identifying panda markings and props retain their colors. Single tone disables contrast without erasing it; Revert touches only appearance. Pending saves cannot replace newer edits/reversions.
+**Bring a buddy** reveals a species picker. Automatic preserves the original cat/dog and panda/octopus pairs. An explicit choice stays selected when the main pet changes, including same-species pairs. Pets share care, travel and Home. They look toward each other, bow and take turns leading a hop that the other answers. Care and reduced motion stop these greetings.
 
-The preview creates the same model on the first Pets visit, with neutral motion/attention; General suspends its loop. Drafts update material uniforms without rebuilding geometry. A typed local DOM event carries the draft, not privileged IPC; actual desktop changes require validated Save and atomic persistence. Missing appearance fields migrate; invalid patterns/hex colors fail. Everything remains local.
+**General** starts or ends a quiet 25- or 50-minute focus session without saving any draft. The awake pet works at its laptop between interactions. Battery saver is on by default and limits animation to 15 fps on battery, versus 30 fps otherwise.
+
+The active page has a sage underline. Privacy offers opt-in, platform-specific app checkboxes plus a collapsed custom process-name field; it neither scans installed apps nor broadens a saved alias when another setting changes.
+
+Registry-generated Cat/Dog/Panda/Octopus choices form a radio group beside the live preview; arrows/Home/End select and focus. Species and color presets wrap to two columns on narrow windows. Named Lilac cream, Cocoa cream, Peach milk and Storm cloud swatches have pressed-state semantics. Single tone uses one fur color; dual tone recolors species-appropriate accents. Eyes, nose, cheeks, identifying panda markings and props retain their colors. Single tone disables contrast without erasing it; Revert touches only appearance. Pending saves cannot replace newer edits/reversions.
+
+The preview uses the same model with neutral motion/attention on My pet and Style; all other pages suspend its loop. Drafts update material uniforms without rebuilding geometry. A typed local DOM event carries the draft, not privileged IPC; actual desktop changes require validated Save and atomic persistence. Missing appearance fields migrate; invalid patterns/hex colors fail. Everything remains local.
 
 The model section keeps actual approximate size/exact bytes and separate consent visible. A native information disclosure holds model name, license, source and resource costs without crowding setup. Its icon sits beside the label; viewport-anchored placement flips above when needed, clamps horizontally and scrolls within a bounded height. Progress/cancel/retry/removal remain available; cancellation works while download IPC is pending. Model actions do not discard drafts. Scripted behavior needs no model.
 

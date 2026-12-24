@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const FRONT_RADII = [0.025, 0.135, 0.125, 0.095, 0.075];
-const REAR_RADII = [0.025, 0.155, 0.14, 0.09, 0.075];
+const FRONT_RADII = [0.025, 0.145, 0.135, 0.105, 0.078, 0.085];
+const REAR_RADII = [0.025, 0.185, 0.165, 0.125, 0.083, 0.085];
 
 export class ContinuousLeg {
   readonly geometry = new THREE.BufferGeometry();
@@ -10,7 +10,7 @@ export class ContinuousLeg {
   private readonly rings = 36;
   private readonly sides = 20;
   private readonly positions = new Float32Array(((this.rings + 1) * (this.sides + 1) + 2) * 3);
-  private readonly points = [this.attachment, ...Array.from({ length: 4 }, () => new THREE.Vector3())];
+  private readonly points = [this.attachment, ...Array.from({ length: 5 }, () => new THREE.Vector3())];
   private readonly curve = new THREE.CatmullRomCurve3(this.points, false, 'centripetal');
   private readonly center = new THREE.Vector3();
   private readonly before = new THREE.Vector3();
@@ -45,8 +45,9 @@ export class ContinuousLeg {
     this.points[1]!.copy(this.attachment).lerp(hip, 0.6);
     this.points[2]!.copy(hip);
     this.points[3]!.copy(knee);
-    this.points[4]!.copy(paw).addScaledVector(this.normal.set(0, 1, 0), 0.055);
-    this.points[4]!.z -= 0.015;
+    this.points[4]!.lerpVectors(knee, paw, 0.58).z -= front ? 0.025 : 0.105;
+    this.points[5]!.copy(paw).addScaledVector(this.normal.set(0, 1, 0), 0.055);
+    this.points[5]!.z -= 0.015;
     const radii = front ? FRONT_RADII : REAR_RADII;
     for (let ring = 0; ring <= this.rings; ring++) {
       const t = ring / this.rings;
@@ -74,7 +75,7 @@ export class ContinuousLeg {
     }
     const cap = (this.rings + 1) * (this.sides + 1) * 3;
     this.attachment.toArray(this.positions, cap);
-    this.points[4]!.toArray(this.positions, cap + 3);
+    this.points[5]!.toArray(this.positions, cap + 3);
     this.geometry.attributes.position!.needsUpdate = true;
     this.geometry.computeVertexNormals();
     const normals = this.geometry.attributes.normal!;

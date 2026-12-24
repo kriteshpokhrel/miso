@@ -30,17 +30,22 @@ export const MOTION_PROFILES = {
   lively: { speed: 86, acceleration: 240, interval: 8000, duration: 6500 },
 } satisfies Record<MotionLevel, { speed: number; acceleration: number; interval: number; duration: number }>;
 
-export function walkingSurface(area: Rect, size: number, active: WindowGeometry | null, follow: boolean) {
+// The transparent stage extends below the visible soles (or tentacles).
+export function perchHeight(size: number, compact: boolean, octopus = false): number {
+  return size * ((compact ? 236 : 300) - (octopus ? 6 : 11)) / 300;
+}
+
+export function walkingSurface(area: Rect, size: number, active: WindowGeometry | null, follow: boolean, octopus = false) {
   const floor = { min: area.x, max: area.x + Math.max(0, area.width - size), y: Math.max(area.y, area.y + area.height - size), perched: false, compact: false };
   if (!follow || !active || active.maximized) return floor;
   const rect = active.bounds;
   if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
-    || rect.width < size * 0.6 || rect.height < 100 || rect.y - size * 236 / 300 < area.y
+    || rect.width < size * 0.6 || rect.height < 100 || rect.y - perchHeight(size, true, octopus) < area.y
     || rect.y > area.y + area.height - 30) return floor;
-  const min = Math.max(floor.min, rect.x - size * 0.28);
-  const max = Math.min(floor.max, rect.x + rect.width - size * 0.72);
-  const compact = rect.y - size < area.y;
-  return max > min ? { min, max, y: rect.y - size * (compact ? 236 / 300 : 1), perched: true, compact } : floor;
+  const min = Math.max(floor.min, rect.x - size * 0.22);
+  const max = Math.min(floor.max, rect.x + rect.width - size * 0.78);
+  const compact = rect.y - perchHeight(size, false, octopus) < area.y;
+  return max >= min ? { min, max, y: rect.y - perchHeight(size, compact, octopus), perched: true, compact } : floor;
 }
 
 export function walkToward(position: Travel, target: number, elapsed: number, speed: number, acceleration: number): Travel {

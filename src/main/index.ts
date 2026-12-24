@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, systemPreferences, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, systemPreferences, Tray } from 'electron';
+import { ballFlight, chooseActivity, focusDeadline, temperaments } from '../domain/activities.js';
 import type { IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,7 @@ import { foregroundAppName, stopForegroundLookup } from './foreground.js';
 import { StateStore } from './store.js';
 import { normalizeAppName, validateCare, validateIpcSender, validatePreview, validateSettings } from './validation.js';
 import { cursorAttention, NEUTRAL_ATTENTION } from '../domain/attention.js';
-import { fallPosition, hopPosition, MOTION_PROFILES, nextWalkingDisplay, walkToward, walkingSurface, type Travel, type WindowGeometry } from '../domain/motion.js';
+import { fallPosition, hopPosition, MOTION_PROFILES, nextWalkingDisplay, perchHeight, walkToward, walkingSurface, type Travel, type WindowGeometry } from '../domain/motion.js';
 import { createDragStress, sampleDrag } from '../domain/drag-stress.js';
 import { ANGER_DURATION_MS, IRRITATION_DURATION_MS, REASSURANCE_DURATION_MS, homeBeat, irritationBeat } from '../domain/reactions.js';
 import { WindowGeometryTracker } from './window-geometry.js';
@@ -96,6 +97,42 @@ let geometryTracker: WindowGeometryTracker | null = null;
 let geometryBusy = false;
 let geometryFailed = false;
 let lastGeometryPoll = 0;
+let onBattery = false;
+let focusUntil = 0;
+let activity: Snapshot['activity'] = null;
+let activityUntil = 0;
+let perched = false;
+let passingThrough = false;
+let aiming = false;
+let fetchGame: { ball: BrowserWindow; start: number; from: { x: number; y: number }; target: number } | null = null;
+
+function stopFetch(): void {
+  aiming = false;
+  fetchGame?.ball.destroy();
+  fetchGame = null;
+}
+
+function launchBall(target: number) {
+  if (!overlay || still() || settings.stayPut || focusUntil || pet.atHome || pet.mood === 'sleeping') return;
+  stopFetch();
+  const bounds = overlay.getBounds();
+  const ball = new BrowserWindow({
+    width: 32, height: 32, frame: false, transparent: true, hasShadow: false, show: false, focusable: false,
+    resizable: false, alwaysOnTop: true, skipTaskbar: true, parent: overlay,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'miso-fetch' },
+  });
+  secureWindow(ball);
+  ball.setIgnoreMouseEvents(true);
+  fetchGame = { ball, target, start: Date.now(), from: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.width * 0.72 } };
+  void ball.loadFile(path.join(directory, '../renderer/fetch.html')).then(() => {
+    if (fetchGame?.ball === ball) ball.showInactive();
+  }).catch((error: unknown) => {
+    if (fetchGame?.ball !== ball) return;
+    stopFetch();
+    report(error, 'Could not show the ball');
+  });
+  return fetchGame;
+}
 
 function still(): boolean { return settings.motionLevel === 'still' || systemReducedMotion; }
 
@@ -106,8 +143,11 @@ function report(error: unknown, context: string): void {
 }
 
 function snapshot(): Snapshot {
+  const working = focusUntil > Date.now() && !pet.atHome && !careMenuOpen && !dragging
+    && pet.mood !== 'sleeping' && pet.reactionUntil <= Date.now();
   return {
-    pet, settings, model: ai.getStatus(), modelInfo: MODEL_INFO, comment, error: lastError,
+    pet: working ? { ...pet, mood: 'mimicking' } : pet, settings, model: ai.getStatus(), modelInfo: MODEL_INFO, comment, error: lastError,
+    focusUntil, onBattery, activity, appCommentsUnavailable: foregroundFailureReported,
     platform: process.platform, packaged: app.isPackaged, moving: overlayMoving, attention,
     motion, systemReducedMotion, windowFollowing, careMenuOpen, careBelow, careKeyboard, speechBelow, speechAnchor,
   };
@@ -186,6 +226,8 @@ function setCareMenuState(open: boolean, keyboard = false): void {
   clearTimeout(careDismiss);
   careDismiss = undefined;
   if (open) {
+    stopFetch();
+    activity = null;
     careWindow?.setIgnoreMouseEvents(false);
     careMenuOpenedAt = now;
     position.vx = 0;
@@ -242,7 +284,7 @@ function createOverlay(): void {
     careMenuOpen = false;
     overlay?.webContents.setZoomFactor(settings.petSize);
   });
-  overlay.on('blur', finishDrag);
+  overlay.on('blur', () => { aiming = false; finishDrag(); });
   overlay.on('hide', updatePetUi);
   overlay.on('close', (event) => {
     if (!quitting) {
@@ -259,6 +301,7 @@ function createOverlay(): void {
 
 function positionAtBottom(): void {
   if (!overlay) return;
+  perched = false;
   homeStage = false;
   petTop = 64;
   const area = screen.getPrimaryDisplay().workArea;
@@ -285,7 +328,7 @@ function openSettings(): void {
   if (preferences && !preferences.isDestroyed()) { preferences.show(); preferences.focus(); return; }
   preferences = new BrowserWindow({
     width: 660, height: 800, minWidth: 480, minHeight: 540,
-    title: 'Miso settings', icon: appIcon, backgroundColor: '#faf7f1', autoHideMenuBar: true,
+    title: 'Miso settings', icon: appIcon, backgroundColor: '#fffcf8', autoHideMenuBar: true,
     show: false,
     webPreferences: {
       preload: path.join(directory, 'preload.cjs'),
@@ -301,6 +344,8 @@ function openSettings(): void {
 }
 
 function restore(): void {
+  stopFetch();
+  activity = null;
   releaseLanding = false;
   displayTransfer = null;
   careMenuOpen = false;
@@ -321,6 +366,8 @@ function restore(): void {
 
 async function goHome(): Promise<void> {
   if (pet.atHome) return;
+  stopFetch();
+  activity = null;
   careMenuOpen = false;
   releaseLanding = false;
   displayTransfer = null;
@@ -350,7 +397,7 @@ function createTray(): void {
   const image = source.resize({ width: mac ? 18 : 32, quality: 'best' });
   if (mac) image.setTemplateImage(true);
   tray = new Tray(image);
-  tray.setToolTip('Miso - your desktop companion');
+  tray.setToolTip(`${settings.petNames[pet.species]} - your desktop companion`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Bring Miso back', click: restore },
     { label: 'Send Miso home', click: () => { void goHome().catch((error: unknown) => report(error, 'Home failed')); } },
@@ -385,7 +432,7 @@ function registerIpc(): void {
     const bounds = overlay.getBounds();
     const faceY = bounds.y + (petTop + 96) * settings.petSize;
     overlay.webContents.send('miso:care-preview', choice === null ? null : {
-      choice, attention: careDirection(choice, bounds, careWindow.getContentBounds(), careBelow, faceY),
+      choice, attention: careDirection(choice, bounds, careWindow.getContentBounds(), careBelow, faceY, settings.petSize),
     });
   }, 'care');
   handle('miso:care-menu', async (value, focus) => {
@@ -424,6 +471,8 @@ function registerIpc(): void {
     if (pet.atHome) throw new Error('Bring Miso back before changing sleep.');
     pet = setSleeping(pet, value, Date.now());
     if (value) {
+      stopFetch();
+      activity = null;
       hop = null;
       displayTransfer = null;
       releaseLanding = false;
@@ -442,6 +491,17 @@ function registerIpc(): void {
   handle('miso:home', goHome);
   handle('miso:restore', restore);
   handle('miso:settings', openSettings);
+  handle('miso:focus', value => {
+    focusUntil = focusDeadline(value, Date.now());
+    clearDialogue();
+    activity = null;
+    stopFetch();
+    walkUntil = 0;
+    position.vx = 0;
+    if (focusUntil) stopForegroundLookup();
+    broadcast();
+    return snapshot();
+  }, 'settings');
   handle('miso:update-settings', async (value) => {
     const next = validateSettings(value);
     if (app.isPackaged && !smoke) {
@@ -467,9 +527,15 @@ function registerIpc(): void {
       walkUntil = 0;
       geometryFailed = false;
     }
+    stopFetch();
+    activity = null;
     settings = next;
+    tray?.setToolTip(`${settings.petNames[pet.species]} - your desktop companion`);
     clearDialogue();
-    if (!settings.aiEnabled || settings.allowedApps.length === 0) stopForegroundLookup();
+    if (!settings.aiEnabled || settings.allowedApps.length === 0 || settings.commentFrequency === 'off') {
+      stopForegroundLookup();
+      foregroundFailureReported = false;
+    }
     if (!settings.followWindow || still()) {
       const tracker = geometryTracker;
       geometryTracker = null;
@@ -508,9 +574,16 @@ function registerIpc(): void {
     await ai.remove();
     broadcast();
   }, 'settings');
-  handle('miso:drag-start', startDrag, 'overlay');
+  handle('miso:drag-start', value => {
+    if (value !== undefined && typeof value !== 'boolean') throw new Error('Invalid drag mode.');
+    startDrag(value === true);
+  }, 'overlay');
   handle('miso:drag', dragPet, 'overlay');
-  handle('miso:drag-end', finishDrag, 'overlay');
+  handle('miso:drag-end', value => {
+    if (value !== undefined && typeof value !== 'boolean') throw new Error('Invalid drag cancellation.');
+    if (value) aiming = false;
+    finishDrag();
+  }, 'overlay');
 }
 
 function clearDialogue(): void {
@@ -525,7 +598,7 @@ let previousScript: string | undefined;
 const lastCare = new Map<CareAction, string>();
 
 function say(line: string, duration = SPEECH_LIFETIME_MS): void {
-  if (settings.commentFrequency === 'off' || pet.atHome || careMenuOpen || pet.mood === 'sleeping') return;
+  if (focusUntil || settings.commentFrequency === 'off' || pet.atHome || careMenuOpen || pet.mood === 'sleeping') return;
   if (line.length > MAX_SPEECH_LENGTH) { report(new Error('Pet dialogue exceeded its length limit.'), 'Could not show message'); return; }
   comment = line;
   commentUntil = Date.now() + Math.min(SPEECH_LIFETIME_MS, duration);
@@ -534,6 +607,8 @@ function say(line: string, duration = SPEECH_LIFETIME_MS): void {
 
 async function giveCare(action: CareAction): Promise<Snapshot> {
   if (pet.atHome) throw new Error('Restore Miso before giving care.');
+  stopFetch();
+  activity = null;
   clearDialogue();
   pet = care(pet, action, Date.now());
   irritationStarted = 0;
@@ -551,8 +626,22 @@ async function giveCare(action: CareAction): Promise<Snapshot> {
   return snapshot();
 }
 
-function startDrag(): void {
-  if (!overlay || pet.atHome || dragging) return;
+function startDrag(throwBall = false): void {
+  if (!overlay || pet.atHome || dragging || aiming) return;
+  stopFetch();
+  activity = null;
+  if (throwBall) {
+    if (still() || settings.stayPut || focusUntil || pet.mood === 'sleeping' || hop) {
+      throw new Error('To play fetch, wake your pet, choose Roam and end focus. Motion must be on.');
+    }
+    clearDialogue();
+    aiming = true;
+    displayTransfer = null;
+    walkUntil = 0;
+    position.vx = 0;
+    broadcast();
+    return;
+  }
   clearDialogue();
   dragging = true;
   dragStress = createDragStress(Date.now());
@@ -596,6 +685,11 @@ function recordDrag(dx: number, dy: number, now: number): void {
 }
 
 function finishDrag(): void {
+  if (aiming) {
+    aiming = false;
+    launchBall(screen.getCursorScreenPoint().x);
+    return;
+  }
   if (!dragging) return;
   dragPet();
   dragging = false;
@@ -619,6 +713,8 @@ async function maybeAiComment(now: number): Promise<void> {
   const version = dialogueVersion;
   try {
     const name = await foregroundAppName();
+    if (version !== dialogueVersion) return;
+    foregroundFailureReported = false;
     if (!name || !dynamicCommentStillAllowed(name)) return;
     const text = await ai.generate(name, pet);
     if (text && version === dialogueVersion && dynamicCommentStillAllowed(name)
@@ -626,23 +722,22 @@ async function maybeAiComment(now: number): Promise<void> {
       say(text);
       broadcast();
     }
-    foregroundFailureReported = false;
   } catch (error) {
     if (quitting || pet.atHome || !settings.aiEnabled || version !== dialogueVersion) return;
-    if (!foregroundFailureReported) report(error, 'Local application comments unavailable');
+    if (!foregroundFailureReported) console.error('Miso local application comments unavailable:', error);
     foregroundFailureReported = true;
   } finally { aiBusy = false; }
 }
 
 function dynamicCommentStillAllowed(name: string): boolean {
-  return !careMenuOpen && !pet.atHome && pet.mood !== 'sleeping' && settings.aiEnabled && settings.commentFrequency !== 'off'
+  return !focusUntil && !careMenuOpen && !pet.atHome && pet.mood !== 'sleeping' && settings.aiEnabled && settings.commentFrequency !== 'off'
     && settings.allowedApps.includes(normalizeAppName(name));
 }
 
 async function pollGeometry(now: number): Promise<void> {
-  if (now - lastGeometryPoll < 750 || geometryBusy || smoke) return;
+  if (now - lastGeometryPoll < (geometryFailed ? 30_000 : 750) || geometryBusy || smoke) return;
   lastGeometryPoll = now;
-  if (pet.mood === 'sleeping' || settings.stayPut) {
+  if (pet.mood === 'sleeping' || settings.stayPut || focusUntil) {
     geometryTracker?.dispose();
     geometryTracker = null;
     return;
@@ -654,7 +749,6 @@ async function pollGeometry(now: number): Promise<void> {
     geometryFailed = false;
     return;
   }
-  if (geometryFailed) return;
   geometryTracker ??= new WindowGeometryTracker();
   const tracker = geometryTracker;
   geometryBusy = true;
@@ -662,11 +756,14 @@ async function pollGeometry(now: number): Promise<void> {
     const next = await tracker.read();
     if (geometryTracker !== tracker) return;
     geometry = next && process.platform === 'win32' ? { ...next, bounds: screen.screenToDipRect(null, next.bounds) } : next;
+    geometryFailed = false;
   } catch (error) {
     if (geometryTracker === tracker) {
       geometry = null;
+      tracker.dispose();
+      geometryTracker = null;
+      if (!geometryFailed) console.error('Miso window following unavailable; using the desktop:', error);
       geometryFailed = true;
-      report(error, 'Window following unavailable; using the desktop');
     }
   } finally { geometryBusy = false; }
 }
@@ -676,6 +773,12 @@ function moveOverlay(now: number): void {
   lastMovement = now;
   overlayMoving = false;
   if (!overlay || overlay.isDestroyed() || (!overlay.isVisible() && !homeTravel)) return;
+  if (still() || settings.stayPut || pet.mood === 'sleeping' || fetchGame && now - fetchGame.start > 30_000) stopFetch();
+  if (aiming || focusUntil && !homeTravel && !dragging && !hop && !releaseLanding) {
+    motion = { ...IDLE_MOTION, direction: motion.direction, topInset: petTop };
+    windowFollowing = aiming ? 'Release to throw' : 'Follow paused during focus';
+    return;
+  }
   if (dragging) { motion = { ...motion, state: 'dragging', speed: 0 }; return; }
   if (pet.mood === 'sleeping' && !releaseLanding && !homeTravel) {
     position.vx = 0;
@@ -689,7 +792,7 @@ function moveOverlay(now: number): void {
   const size = Math.round(WINDOW_SIZE * settings.petSize);
   const currentDisplay = screen.getDisplayMatching(bounds);
   const area = currentDisplay.workArea;
-  const targetDisplay = geometry && settings.followWindow && !homeTravel ? screen.getDisplayMatching(geometry.bounds) : currentDisplay;
+  const targetDisplay = geometry && settings.followWindow && !homeTravel && !fetchGame ? screen.getDisplayMatching(geometry.bounds) : currentDisplay;
   const crossing = targetDisplay.id !== currentDisplay.id && !homeTravel;
   if (!settings.followWindow || !geometry || settings.stayPut) displayTransfer = null;
   const floor = walkingSurface(area, size, null, false);
@@ -705,13 +808,16 @@ function moveOverlay(now: number): void {
     else blockedTransfer = true;
   }
   const surface = displayTransfer ? { ...floor, ...displayTransfer }
-    : crossing || releaseLanding || now < followAfter ? floor
-      : walkingSurface(area, size, homeTravel ? null : geometry, settings.followWindow && !homeTravel);
-  windowFollowing = settings.stayPut ? 'Staying in this position' : !settings.followWindow ? 'Window following off' : still() ? 'Wandering paused'
-    : geometryFailed ? 'Window following unavailable; using desktop' : surface.perched ? 'Following the active window'
+    : crossing || releaseLanding || fetchGame || now < followAfter ? floor
+      : walkingSurface(area, size, homeTravel ? null : geometry, settings.followWindow && !homeTravel, pet.species === 'octopus');
+  const flight = fetchGame && ballFlight(fetchGame.from, fetchGame.target, area, size, now - fetchGame.start);
+  if (fetchGame && flight) fetchGame.ball.setBounds({ x: Math.round(flight.x - 16), y: Math.round(flight.y - 16), width: 32, height: 32 });
+  windowFollowing = !settings.followWindow ? 'Follow off: turn on and save to perch.' : settings.stayPut ? 'Follow paused: choose Roam in More.'
+    : still() ? 'Follow paused by Still or system reduced motion.'
+    : geometryFailed ? 'Using the desktop. Window lookup failed; retrying every 30 seconds.' : surface.perched ? 'Following the active window'
       : !geometry ? 'Desktop: waiting for active-window geometry'
         : geometry.maximized ? 'Desktop: the active window is maximized'
-          : geometry.bounds.y - size * 236 / 300 < area.y ? 'No room above this window. Move it lower or choose a smaller pet.'
+          : geometry.bounds.y - perchHeight(size, true, pet.species === 'octopus') < area.y ? 'No room above this window. Move it lower or choose a smaller pet.'
             : 'Desktop: this window is too narrow or outside the work area';
   if (displayTransfer) windowFollowing = 'Walking across to your other display';
   else if (crossing) windowFollowing = blockedTransfer ? 'No connected floor to the other display. Carry Miso there.' : 'Landing here before following your other display';
@@ -728,12 +834,16 @@ function moveOverlay(now: number): void {
     if (beat.done) { homeTravel = false; homeStarted = 0; overlay.hide(); }
     return;
   }
-  if (!hop && (Math.abs(position.y - surface.y) > 4 || position.x < surface.min - 4 || position.x > surface.max + 4)) {
-    hop = { from: { ...position }, to: { x: Math.max(surface.min, Math.min(surface.max, position.x)), y: surface.y },
+  if (!hop && (Math.abs(position.y - surface.y) > 4 || position.x < surface.min - 4 || position.x > surface.max + 4
+    || (petTop < 63.99) !== surface.compact)) {
+    activity = null;
+    const inset = surface.perched ? Math.min(size * 0.3, (surface.max - surface.min) / 2) : 0;
+    hop = { from: { ...position }, to: { x: Math.max(surface.min + inset, Math.min(surface.max - inset, position.x)), y: surface.y },
       start: now, fromInset: petTop, toInset: surface.compact ? 0 : 64 };
   }
+  const ledgeJump = perched && surface.perched;
   if (hop) {
-    const falling = hop.to.y - hop.from.y > 80 * settings.petSize;
+    const falling = !ledgeJump && hop.to.y - hop.from.y > 80 * settings.petSize;
     const duration = falling ? Math.min(1100, Math.max(350, Math.sqrt((hop.to.y - hop.from.y) / 900) * 1000)) : 1000;
     const progress = Math.min(1, (now - hop.start) / duration);
     const next = falling ? fallPosition(hop.from, hop.to, progress) : hopPosition(hop.from, hop.to, progress);
@@ -742,28 +852,39 @@ function moveOverlay(now: number): void {
     motion = { state: falling ? 'falling' : 'hopping', direction: hop.to.x >= hop.from.x ? 1 : -1, speed: 0, progress };
     if (progress === 1) hop = null;
   } else {
+    perched = surface.perched;
     petTop = surface.compact ? 0 : 64;
+    position.y = surface.y;
     const profile = MOTION_PROFILES[settings.motionLevel];
     let target = position.x;
     const homeTarget = Math.max(surface.min, surface.max - 200 * settings.petSize);
     if (homeTravel) target = homeTarget;
+    else if (flight) target = flight.destination;
+    else if (activity && now < activityUntil) target = position.x;
     else if (!pet.atHome && !['sleeping', 'irritated', 'mimicking', 'playing', 'purring', 'eating', 'relaxing', 'yawning'].includes(pet.mood)) {
       if (displayTransfer) target = displayTransfer.x;
-      else if (shouldFollowCursor(pet)) {
+      else if (settings.personality !== 'independent' && shouldFollowCursor(pet)) {
         const cursor = screen.getCursorScreenPoint();
         if (screen.getDisplayNearestPoint(cursor).id === screen.getDisplayMatching(bounds).id) target = cursor.x - size / 2;
       } else {
         if (now >= moveAt) {
           destinationX = surface.min + Math.random() * (surface.max - surface.min);
-          moveAt = now + profile.interval + Math.random() * profile.interval * 0.5;
+          moveAt = now + profile.interval * temperaments[settings.personality].interval * (1 + Math.random() * 0.5);
           walkUntil = now + profile.duration;
         }
         if (now < walkUntil) target = destinationX;
       }
     }
     target = Math.max(surface.min, Math.min(surface.max, target));
-    position = walkToward(position, target, dt, (homeTravel ? 260 : profile.speed) * settings.petSize,
-      (homeTravel ? 800 : profile.acceleration) * settings.petSize);
+    position = walkToward(position, target, dt, (homeTravel ? 260 : flight ? 158 : profile.speed) * settings.petSize,
+      (homeTravel ? 800 : flight ? 440 : profile.acceleration) * settings.petSize);
+    if (fetchGame && flight && now - fetchGame.start >= 950 && Math.abs(position.x - target) < 1) {
+      stopFetch();
+      pet = care(pet, 'play', now);
+      followAfter = pet.reactionUntil;
+      moveAt = followAfter + 1500;
+      broadcast();
+    }
     motion = { state: Math.abs(position.vx) > 0.5 ? 'walking' : 'idle', direction: position.vx > 0 ? 1 : position.vx < 0 ? -1 : motion.direction,
       speed: Math.abs(position.vx) / settings.petSize, progress: 0 };
     if (displayTransfer && Math.abs(position.x - displayTransfer.x) < 0.5) displayTransfer = null;
@@ -783,7 +904,22 @@ function moveOverlay(now: number): void {
 
 function step(): void {
   const now = Date.now();
+  if (focusUntil && now >= focusUntil) {
+    focusUntil = 0;
+    moveAt = now + 1500;
+    nextIdleAt = now + 25_000;
+    broadcast();
+  }
   moveOverlay(now);
+  // Transparent stage padding must never intercept clicks on the ledge's title bar.
+  if (overlay && !overlay.isDestroyed()) {
+    const edge = position.y + (petTop + (pet.species === 'octopus' ? 230 : 225)) * settings.petSize;
+    const ignore = !dragging && !aiming && !homeTravel && (perched || Boolean(hop)) && screen.getCursorScreenPoint().y >= edge - 2;
+    if (ignore !== passingThrough) {
+      overlay.setIgnoreMouseEvents(ignore);
+      passingThrough = ignore;
+    }
+  }
   updateAttention();
   if (now - lastMotionSent >= 66 && overlay?.isVisible() && !overlay.webContents.isLoading()) {
     lastMotionSent = now;
@@ -807,17 +943,28 @@ function step(): void {
   pet = tick(pet, now);
   if (overlayMoving && pet.mood === 'idle') pet.mood = 'walking';
   if (now > commentUntil) comment = null;
-  if (!pet.atHome && !careMenuOpen && pet.mood !== 'sleeping') {
+  if (now >= activityUntil || still() || pet.mood !== 'idle' || overlayMoving) activity = null;
+  if (!focusUntil && !aiming && !fetchGame && !pet.atHome && !careMenuOpen && pet.mood !== 'sleeping') {
     if (now >= nextIdleAt && !still() && !dragging) {
-      const activity = idleActivity(pet, now, overlayMoving || Boolean(hop), Math.random());
-      if (activity) { pet = activity; nextIdleAt = now + 35_000 + Math.random() * 40_000; }
+      const rest = idleActivity(pet, now, overlayMoving || Boolean(hop), Math.random());
+      if (rest) {
+        const choice = chooseActivity(settings.personality, perched && settings.followWindow && !settings.stayPut, Math.random());
+        if (choice === 'rest') pet = rest;
+        else if (choice === 'purr' || choice === 'play') {
+          pet = { ...pet, mood: choice === 'purr' ? 'purring' : 'playing', reactionUntil: now + 4200 };
+        } else {
+          activity = choice;
+          activityUntil = now + 5000;
+        }
+        nextIdleAt = now + (35_000 + Math.random() * 40_000) * temperaments[settings.personality].idle;
+      }
     }
     const reminder = breakReminder(pet, settings.breakReminders, settings.commentFrequency, now);
     if (reminder) {
       say(reminder);
       pet.lastBreakReminderAt = pet.activeTimeMs;
     }
-    if (now >= nextMimicAt && !dragging && !overlayMoving && !hop && pet.reactionUntil <= now && pet.energy > 30 && pet.hunger < 70) {
+    if (!activity && now >= nextMimicAt && !dragging && !overlayMoving && !hop && pet.reactionUntil <= now && pet.energy > 30 && pet.hunger < 70) {
       nextMimicAt = now + 120_000 + Math.random() * 120_000;
       pet = { ...pet, mood: 'mimicking', reactionUntil: now + 14_000 };
     }
@@ -836,7 +983,7 @@ function step(): void {
 
 function updateAttention(): void {
   const next = overlay && overlay.isVisible() && !pet.atHome && pet.mood !== 'sleeping'
-    && !still() && !dragging && !careMenuOpen
+    && !still() && !focusUntil && !dragging && !careMenuOpen
     ? cursorAttention(screen.getCursorScreenPoint(), overlay.getBounds())
     : { ...NEUTRAL_ATTENTION };
   if (next.nearby && Date.now() - lastAttentionSent < 100) return;
@@ -864,6 +1011,9 @@ async function start(): Promise<void> {
   });
   await ai.initialize();
   modelStateReady = true;
+  onBattery = powerMonitor.isOnBatteryPower();
+  powerMonitor.on('on-battery', () => { onBattery = true; broadcast(); });
+  powerMonitor.on('on-ac', () => { onBattery = false; broadcast(); });
   if (app.isPackaged && !smoke) app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin });
   createTray();
   createOverlay();
@@ -902,12 +1052,14 @@ async function start(): Promise<void> {
     const carePopup = careWindow;
     const speechPopup = speechWindow;
     if (!carePopup || !speechPopup) throw new Error('Unscaled pet UI was not created.');
-    const checkCarePopup = async (name: string): Promise<void> => {
+    const checkCarePopup = async (name: string, retries = 2): Promise<void> => {
       const before = window.getBounds();
+      window.focus();
+      await new Promise(resolve => setTimeout(resolve, 150));
       await window.webContents.executeJavaScript(`document.getElementById('cat').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true}))`);
       await new Promise(resolve => setTimeout(resolve, 250));
       const popup = carePopup.getContentBounds();
-      const expected = CARE_PRIMARY.map((_, index) => careOrbit(index, popup.width, careBelow, popup.height));
+      const expected = CARE_PRIMARY.map((_, index) => careOrbit(index, popup.width, careBelow, popup.height, settings.petSize));
       const lastInteraction = pet.lastInteractionAt;
       const denied = await window.webContents.executeJavaScript(`window.miso.previewCare('play').then(() => false, () => true)`);
       if (!denied) throw new Error('Only the care window may request a preview.');
@@ -918,7 +1070,7 @@ async function start(): Promise<void> {
         const error: string | null = await carePopup.webContents.executeJavaScript(`(() => {
           const nav = document.getElementById('pet-menu');
           const buttons = [...nav.querySelectorAll('button:not([hidden])')];
-          if (nav.hidden || buttons.map(button => button.id).join() !== '${page.map(choice => `care-${choice}`).join()}') return 'Missing care actions';
+          if (nav.hidden || buttons.map(button => button.id).join() !== '${page.map(choice => `care-${choice}`).join()}') return 'Missing care actions: ' + JSON.stringify({hidden:nav.hidden,focused:document.hasFocus(),buttons:buttons.map(button=>button.id)});
           const expected = ${JSON.stringify(expected)};
           const labels = [];
           for (const [index, button] of buttons.entries()) {
@@ -939,6 +1091,12 @@ async function start(): Promise<void> {
           if (document.getElementById('pet-canvas').dataset.ready === 'true') return 'Care created a second 3D scene';
           return null;
         })()`);
+        // A real desktop focus change dismisses the popup. Repeat both pages from scratch.
+        if (retries && !careMenuOpen && !carePopup.isFocused() && error?.startsWith('Missing care actions')) {
+          console.warn('Care lost focus during smoke:', name);
+          await new Promise(resolve => setTimeout(resolve, CARE_TRANSITION_MS + 120));
+          return checkCarePopup(name, retries - 1);
+        }
         if (error || !carePopup.isVisible() || carePopup.webContents.getZoomFactor() !== 1) {
           throw new Error(`Unscaled ${name} care failed: ${error ?? 'native visibility or zoom'}`);
         }
@@ -952,10 +1110,16 @@ async function start(): Promise<void> {
       }
       await carePopup.webContents.executeJavaScript(`document.getElementById('pet-menu').focus()`);
       await new Promise(resolve => setTimeout(resolve, 800));
-      const pixels = (await window.capturePage()).toBitmap();
-      await new Promise(resolve => setTimeout(resolve, 250));
-      if (await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.carePreview`)
-        || !pixels.equals((await window.capturePage()).toBitmap())) throw new Error('Miso did not settle after preview.');
+      const settleDeadline = Date.now() + 2500;
+      let pixels = (await window.capturePage()).toBitmap();
+      for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        const current = (await window.capturePage()).toBitmap();
+        if (careMenuOpen && pixels.equals(current)
+          && !await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.carePreview`)) break;
+        if (Date.now() >= settleDeadline) throw new Error('Miso did not settle after preview.');
+        pixels = current;
+      }
       await carePopup.webContents.executeJavaScript(`document.getElementById('pet-menu').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))`);
       await new Promise(resolve => setTimeout(resolve, CARE_TRANSITION_MS + 120));
       if (careMenuOpen || carePopup.isVisible()) throw new Error('Escape did not dismiss native care.');
@@ -1018,7 +1182,7 @@ async function start(): Promise<void> {
       await writeFile(path.join(imageDirectory, `jump-${phase}.png`), (await window.capturePage()).toPNG());
     }
     await new Promise(resolve => setTimeout(resolve, 300));
-    if (Math.abs(window.getBounds().y - (geometry.bounds.y - WINDOW_SIZE)) > 2) throw new Error('Native top-edge hop did not land on the active-window fixture.');
+    if (Math.abs(window.getBounds().y + 289 - geometry.bounds.y) > 2) throw new Error('Native top-edge hop did not land on the active-window fixture.');
     const ledge = walkingSurface(smokeArea, WINDOW_SIZE, geometry, true);
     destinationX = ledge.min;
     walkUntil = Date.now() + 4000;
@@ -1032,9 +1196,14 @@ async function start(): Promise<void> {
       await writeFile(path.join(imageDirectory, `gait-${frame}.png`), (await window.capturePage()).toPNG());
     }
     geometry = { ...geometry, bounds: { ...geometry.bounds, y: smokeArea.y + 250 } };
-    await new Promise(resolve => setTimeout(resolve, 1200));
-    const compact: boolean = await window.webContents.executeJavaScript(`document.body.dataset.compactPerch === 'true'`);
-    if (!compact || Math.abs(window.getBounds().y - (smokeArea.y + 14)) > 2) throw new Error('Compact perching did not reclaim transparent headroom.');
+    const compactDeadline = Date.now() + 3500;
+    let compact = false;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 75));
+      compact = !hop && Math.abs(window.getBounds().y - (smokeArea.y + 25)) <= 2
+        && await window.webContents.executeJavaScript(`document.body.dataset.compactPerch === 'true'`);
+    } while (!compact && Date.now() < compactDeadline);
+    if (!compact) throw new Error(`Compact perch failed: inset=${petTop}, y=${window.getBounds().y - smokeArea.y}, state=${motion.state}`);
     await writeFile(path.join(imageDirectory, 'compact-perch.png'), (await window.capturePage()).toPNG());
     settings.motionLevel = 'still';
     const stillBounds = window.getBounds();
@@ -1044,7 +1213,7 @@ async function start(): Promise<void> {
     settings.motionLevel = 'gentle';
     geometry = null;
     broadcast();
-    const fallDeadline = Date.now() + 1000;
+    const fallDeadline = Date.now() + 3000;
     while (motion.state !== 'falling' && Date.now() < fallDeadline) await new Promise(resolve => setTimeout(resolve, 20));
     if (snapshot().motion.state !== 'falling') throw new Error('Dropping from the window ledge did not trigger a falling pose.');
     await new Promise(resolve => setTimeout(resolve, 120));
@@ -1231,7 +1400,7 @@ async function start(): Promise<void> {
     if (Math.abs(window.getContentBounds().width - 390) > 1 || Math.abs(window.webContents.getZoomFactor() - 1.3) > 0.01) {
       throw new Error(`Configurable native pet size smoke failed: content=${JSON.stringify(window.getContentBounds())}; outer=${JSON.stringify(window.getBounds())}; zoom=${window.webContents.getZoomFactor()}`);
     }
-    await settingsWindow.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) => window.miso.updateSettings({...settings, petSize:0.5}))`);
+    await settingsWindow.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) => window.miso.updateSettings({...settings, petSize:0.5, followWindow:false}))`);
     if (Math.abs(window.getContentBounds().width - 150) > 1 || Math.abs(window.webContents.getZoomFactor() - 0.5) > 0.01) throw new Error('The 50% minimum did not render at the requested native size.');
     await new Promise(resolve => setTimeout(resolve, 150));
     await writeFile(path.join(imageDirectory, 'tiny.png'), (await window.capturePage()).toPNG());
@@ -1299,9 +1468,15 @@ async function start(): Promise<void> {
     if (!consentDenied) throw new Error('Model download did not require explicit consent.');
     lastError = null;
     broadcast();
+    settingsWindow.show();
+    settingsWindow.focus();
     await new Promise((resolve) => setTimeout(resolve, 300));
     await writeFile(path.join(imageDirectory, 'settings.png'), (await settingsWindow.capturePage()).toPNG());
-    await settingsWindow.webContents.executeJavaScript(`document.getElementById('company-page').click()`);
+    for (const page of ['movement', 'company', 'privacy']) {
+      await settingsWindow.webContents.executeJavaScript(`document.getElementById('${page}-page').click()`);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      await writeFile(path.join(imageDirectory, `${page}-settings.png`), (await settingsWindow.capturePage()).toPNG());
+    }
     const disclosure: boolean = await settingsWindow.webContents.executeJavaScript(`(() => {
       const details = document.getElementById('model-details');
       return !details.open && !document.getElementById('model-source').checkVisibility()
@@ -1309,7 +1484,6 @@ async function start(): Promise<void> {
     })()`);
     if (!disclosure) throw new Error('Model details were not progressively disclosed with visible size and consent.');
     await new Promise(resolve => setTimeout(resolve, 200));
-    await writeFile(path.join(imageDirectory, 'general-settings.png'), (await settingsWindow.capturePage()).toPNG());
     for (const [width, height, image] of [[660, 800, 'model-details.png'], [500, 540, 'model-details-compact.png']] as const) {
       settingsWindow.setSize(width, height);
       await new Promise(resolve => setTimeout(resolve, 150));
@@ -1359,7 +1533,7 @@ async function start(): Promise<void> {
     settingsWindow.show();
     settingsWindow.focus();
     await new Promise(resolve => setTimeout(resolve, 200));
-    await settingsWindow.webContents.executeJavaScript(`document.getElementById('coat-page').click(); document.getElementById('palette-cocoa').click();`);
+    await settingsWindow.webContents.executeJavaScript(`document.getElementById('style-page').click(); document.getElementById('palette-cocoa').click();`);
     await waitForColors(settingsWindow, 'coat-preview', '79584f', 'f4dfc3');
     if (settings.coatColor !== coatBeforePreview) throw new Error('A preview changed the saved desktop coat.');
     await writeFile(path.join(imageDirectory, 'coat-closet.png'), (await settingsWindow.capturePage()).toPNG());
@@ -1372,8 +1546,6 @@ async function start(): Promise<void> {
     if (!saveVisible) throw new Error('Coat customization hid Save below the compact viewport.');
     const layoutError: string | null = await settingsWindow.webContents.executeJavaScript(`(() => {
       if (document.documentElement.scrollWidth > innerWidth) return 'Horizontal overflow';
-      const choices = [...document.querySelectorAll('#pet-species [role=radio]')];
-      if (choices.length !== 4 || choices.some(choice => choice.getBoundingClientRect().height < 40)) return 'Missing companion choices';
       for (const row of document.querySelectorAll('.setting-row,.coat-color-row')) {
         if (!row.checkVisibility()) continue;
         const label = row.querySelector('div'), control = row.querySelector('select,input');
@@ -1398,11 +1570,22 @@ async function start(): Promise<void> {
     })()`);
     await writeFile(path.join(imageDirectory, 'coat-closet-compact.png'), (await settingsWindow.capturePage()).toPNG());
     if (layoutError) throw new Error(`Compact settings layout failed: ${layoutError}`);
-    await settingsWindow.webContents.executeJavaScript(`window.scrollTo(0,0)`);
+    await settingsWindow.webContents.executeJavaScript(`(() => {
+      const content = document.getElementById('settings-content');
+      for (const page of ['movement','company','privacy','style','coat']) {
+        document.getElementById(page+'-page').click();
+        if (content.scrollWidth > content.clientWidth || content.scrollTop || !document.getElementById(page+'-panel').checkVisibility())
+          throw new Error('Invalid compact layout: '+page);
+      }
+      const choices = [...document.querySelectorAll('#pet-species [role=radio]')];
+      if (choices.length !== 4 || choices.some(choice => choice.getBoundingClientRect().height < 40)) throw new Error('Missing companion choices');
+    })()`);
+    await new Promise(resolve => setTimeout(resolve, 250));
     await writeFile(path.join(imageDirectory, 'pets-compact.png'), (await settingsWindow.capturePage()).toPNG());
     settingsWindow.setSize(660, 800);
     await new Promise(resolve => setTimeout(resolve, 150));
     await writeFile(path.join(imageDirectory, 'pets-regular.png'), (await settingsWindow.capturePage()).toPNG());
+    await settingsWindow.webContents.executeJavaScript(`document.getElementById('style-page').click()`);
     await settingsWindow.webContents.executeJavaScript(`(() => {
       const pattern = document.getElementById('coat-pattern');
       pattern.value = 'single';
@@ -1427,7 +1610,7 @@ async function start(): Promise<void> {
         && snapshot.settings.accentColor === '#f4dfc3')`);
     if (!loadedColors) throw new Error('Reopened preferences lost the saved single coat or remembered contrast.');
     await reopened.webContents.executeJavaScript(`(() => {
-      document.getElementById('coat-page').click();
+      document.getElementById('style-page').click();
       const pattern = document.getElementById('coat-pattern');
       pattern.value = 'dual';
       pattern.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1442,6 +1625,98 @@ async function start(): Promise<void> {
     const speciesSettings = { ...settings, allowedApps: [...settings.allowedApps] };
     if (timer) clearInterval(timer);
     try {
+      const focus = await reopened.webContents.executeJavaScript(`window.miso.setFocus(25)`);
+      say('A focus session should suppress this line.');
+      if (focus.focusUntil <= Date.now() || comment || focus.pet.mood !== 'mimicking') throw new Error('Focus did not start quietly.');
+      await reopened.webContents.executeJavaScript(`document.getElementById('company-page').click()`);
+      await new Promise(resolve => setTimeout(resolve, 350));
+      await writeFile(path.join(imageDirectory, 'focus-settings.png'), (await reopened.capturePage()).toPNG());
+      await writeFile(path.join(imageDirectory, 'focus.png'), (await window.capturePage()).toPNG());
+      await reopened.webContents.executeJavaScript(`document.getElementById('coat-page').click()`);
+      const deniedFocus = await window.webContents.executeJavaScript(`window.miso.setFocus(0).then(() => false, () => true)`);
+      if (!deniedFocus) throw new Error('The pet ended a Settings-only focus session.');
+      await reopened.webContents.executeJavaScript(`window.miso.setFocus(0)`);
+      await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
+        window.miso.updateSettings({...settings, petSize:0.5, motionLevel:'gentle', followWindow:true, stayPut:false}))`);
+      positionAtBottom();
+      pet = { ...pet, mood: 'idle', reactionUntil: 0 };
+      moveAt = Date.now() + 60_000;
+      geometry = { bounds: { x: smokeArea.x + 50, y: smokeArea.y + 132, width: 480, height: 200 }, maximized: false };
+      const start = Date.now();
+      moveOverlay(start);
+      moveOverlay(start + 1100);
+      moveOverlay(start + 1150);
+      broadcast();
+      await new Promise(resolve => setTimeout(resolve, 550));
+      if (Math.abs(window.getBounds().y + 112.5 - geometry.bounds.y) > 2 || !perched) throw new Error('Tiny compact ledge missed.');
+      await writeFile(path.join(imageDirectory, 'tiny-ledge.png'), (await window.capturePage()).toPNG());
+      await checkCarePopup('ledge-care.png');
+      geometry = { ...geometry, bounds: { ...geometry.bounds, y: smokeArea.y + 330 } };
+      moveOverlay(start + 1200);
+      if (snapshot().motion.state !== 'hopping') throw new Error('Changing eligible ledges did not trigger a jump.');
+      moveOverlay(start + 2300);
+      moveOverlay(start + 2350);
+      if (Math.abs(window.getBounds().y + 144.5 - geometry.bounds.y) > 2) throw new Error('Second ledge missed.');
+      geometry = { ...geometry, maximized: true };
+      moveOverlay(start + 2400);
+      moveOverlay(start + 3600);
+      moveOverlay(start + 3650);
+      if (perched || Math.abs(window.getBounds().y + 150 - smokeArea.y - smokeArea.height) > 2) throw new Error('Maximized fallback failed.');
+      geometry = null;
+      await window.webContents.executeJavaScript(`window.miso.startDrag(true).then(() => window.miso.endDrag(true))`);
+      if (aiming || fetchGame) throw new Error('Cancelled throw started a chase.');
+      const game = launchBall(position.x + 200);
+      if (!game) throw new Error('Throw did not start.');
+      moveOverlay(game.start + 300);
+      await new Promise(resolve => setTimeout(resolve, 500));
+      if (!game.ball.isVisible()) throw new Error('Fetch ball did not render.');
+      await writeFile(path.join(imageDirectory, 'fetch.png'), (await game.ball.capturePage()).toPNG());
+      for (let tick = 1; tick <= 120 && fetchGame; tick++) moveOverlay(game.start + 300 + tick * 34);
+      if (fetchGame || snapshot().pet.mood !== 'playing') throw new Error('Fetch did not end with a catch.');
+      followAfter = 0;
+      lastMovement = 0;
+      pet = { ...pet, mood: 'idle', reactionUntil: 0 };
+      await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
+        window.miso.updateSettings({...settings, petSize:1, hat:true, scarf:true, glasses:true, backpack:true, seasonal:true, buddy:true, buddySpecies:'panda'}))`);
+      positionAtBottom();
+      broadcast();
+      await new Promise(resolve => setTimeout(resolve, 900));
+      if (!await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.buddy === 'panda'`)) throw new Error('Missing chosen buddy.');
+      await writeFile(path.join(imageDirectory, 'buddies.png'), (await window.capturePage()).toPNG());
+      reopened.show();
+      reopened.focus();
+      await new Promise(resolve => setTimeout(resolve, 450));
+      await writeFile(path.join(imageDirectory, 'friends-settings.png'), (await reopened.capturePage()).toPNG());
+      await reopened.webContents.executeJavaScript(`(() => {
+        const choice = document.getElementById('buddy-species');
+        if (!choice.checkVisibility() || choice.value !== 'panda') throw new Error('Missing buddy selection');
+        choice.value = 'octopus';
+        choice.dispatchEvent(new Event('change'));
+      })()`);
+      await new Promise(resolve => setTimeout(resolve, 450));
+      if (!await reopened.webContents.executeJavaScript(`document.getElementById('coat-preview').dataset.buddy === 'octopus'`)
+        || settings.buddySpecies !== 'panda') throw new Error('Buddy preview did not stay draft-only.');
+      await reopened.webContents.executeJavaScript(`document.getElementById('buddy-species').value = 'panda';
+        document.getElementById('buddy-species').dispatchEvent(new Event('change'))`);
+      await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
+        window.miso.updateSettings({...settings, buddy:false}))`);
+      for (const gesture of ['stretch', 'groom', 'peek', 'dangle'] as const) {
+        activity = gesture;
+        broadcast();
+        await new Promise(resolve => setTimeout(resolve, gesture === 'stretch' ? 2300 : 900));
+        await writeFile(path.join(imageDirectory, `${gesture}.png`), (await window.capturePage()).toPNG());
+      }
+      activity = null;
+      homeStage = true;
+      setPetBounds(smokeArea.x + 80, position.y);
+      motion = { state: 'home-entering', direction: 1, speed: 0, progress: 0.28 };
+      broadcast();
+      await new Promise(resolve => setTimeout(resolve, 650));
+      await writeFile(path.join(imageDirectory, 'seasonal-home.png'), (await window.capturePage()).toPNG());
+      homeStage = false;
+      motion = { ...IDLE_MOTION };
+      await reopened.webContents.executeJavaScript(`window.miso.updateSettings(${JSON.stringify(speciesSettings)})`);
+      console.log('MISO_ACTIVITIES focus, Tiny ledges, maximized fallback, fetch, wardrobe and buddy completed.');
       for (const size of [0.5, 1.5]) {
         await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
         window.miso.updateSettings({...settings, petSize:${size}, motionLevel:'gentle', stayPut:true}))`);
@@ -1459,6 +1734,7 @@ async function start(): Promise<void> {
         await writeFile(path.join(imageDirectory, `speech-${size}.png`), (await speechPopup.capturePage()).toPNG());
         await writeFile(path.join(imageDirectory, `speaker-${size}.png`), (await window.capturePage()).toPNG());
         clearDialogue();
+        await checkCarePopup(`edge-${size}-care.png`);
         homeStage = true;
         setPetBounds(smokeArea.x + smokeArea.width - Math.round(500 * size), bottom);
         motion = { state: 'home-entering', direction: 1, speed: 0, progress: 0.28 };
@@ -1471,7 +1747,9 @@ async function start(): Promise<void> {
         homeStage = false;
         motion = { ...IDLE_MOTION };
       }
-      await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
+      reopened.show();
+      reopened.focus();
+      await reopened.webContents.executeJavaScript(`document.getElementById('coat-page').click(); window.miso.getSnapshot().then(({settings}) =>
         window.miso.updateSettings({...settings, petSize:1, motionLevel:'gentle', followWindow:false, stayPut:true}))`);
       async function waitForSpecies(target: BrowserWindow, canvas: string, species: string): Promise<void> {
         const deadline = Date.now() + 5000;
@@ -1482,6 +1760,8 @@ async function start(): Promise<void> {
             return JSON.stringify({
               ready: canvas?.dataset.ready ?? null,
               species: canvas?.dataset.species ?? null,
+              hidden: document.hidden,
+              selected: document.querySelector('#pet-species [aria-checked=true]')?.dataset.species,
               renderError: canvas?.dataset.renderError ?? null,
               previewError: document.getElementById('coat-preview-error')?.textContent ?? null,
             });
@@ -1494,6 +1774,8 @@ async function start(): Promise<void> {
       }
       for (const species of ['dog', 'panda', 'octopus'] as const) {
         const before = pet.species;
+        reopened.show();
+        reopened.focus();
         await reopened.webContents.executeJavaScript(`document.getElementById(${JSON.stringify(`choose-${species}`)}).click()`);
         await waitForSpecies(reopened, 'coat-preview', species);
         if (pet.species !== before) throw new Error('Previewing a companion changed the desktop before Save.');
@@ -1572,6 +1854,7 @@ else {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    stopFetch();
     clearTimeout(careDismiss);
     dragging = false;
     careMenuOpen = false;

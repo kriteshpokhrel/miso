@@ -27,7 +27,8 @@ same local HTML/preload with a different view and isolated session partition.
 | Pet/default | Transparent creature, gestures, drag and keyboard menu trigger | Care, narrow toggles and its own dragging |
 | `care` | Two pages of five fixed-scale choices | Named previews, care and narrow Stay/Roam/following toggles; no general settings/model writes or dragging |
 | `speech` | Non-focusable, click-through dialogue | Snapshot reads only |
-| `settings` | Companion choice, draft preview, preferences and model management | Validated general settings and model operations |
+| `settings` | Companion choice, draft preview, preferences, focus and model management | Validated general settings, focus duration and model operations |
+| Fetch ball | Temporary 32 DIP click-through local artwork | No preload, IPC or scripting |
 
 All renderers are sandboxed, context-isolated and Node-free. They deny external
 navigation, new windows, network requests and permission requests. The frozen
@@ -70,6 +71,12 @@ and visibility/maximized metadata only. Release lands locally before following;
 cross-display routes require adjacent, floor-aligned displays. Sleep pins the
 position, Stay pauses autonomous travel, and system reduced motion overrides
 motion preferences. Roam switches Still to Gentle but never overrides the OS.
+
+Ledge height uses the visible sole or tentacle line rather than the bottom of the transparent viewport. A change between eligible ledges can trigger a direct hop. The overlay passes mouse input below the ledge through to the app underneath. Empty Windows frames mean no ledge for this poll, not a broken reader. A failed geometry reader is discarded and retried after a 30-second backoff. A missing or already-exited foreground process skips that app comment. Background lookup failures appear in Movement or Privacy, not as shared alerts across the pet and its popups.
+
+Main reads the release point for Shift-drag and bounds a temporary ball to the current work area. A separate non-focusable window costs one renderer only during play, avoiding a desktop-wide transparent input surface. The native movement clock drives both bounce and pursuit. Opening care, Home, sleep, Still, pinning, starting focus or quitting stops the game. Focus uses an in-memory deadline, not a persistent mood: the laptop pose is projected into snapshots, while needs and explicit care keep working. Autonomous travel, commentary, app lookup and reminders pause.
+
+Validated version-1 settings supply defaults for older saves. Names are per species; personality controls scheduling and idle choices, not inference. The optional buddy shares the primary scene, clock and needs rather than creating another overlay or save. Each model owns lazily created wardrobe meshes. The OS power signal reduces the renderer cadence without changing simulation time.
 
 Only normalized motion/attention and descriptive following status cross into
 renderers. Hungry cursor following, imitation and break reminders do not require

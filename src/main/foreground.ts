@@ -10,9 +10,15 @@ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; pu
 while ($null -ne [Console]::ReadLine()) {
   $processIdValue = [uint32]0;
   [void][MisoForeground]::GetWindowThreadProcessId([MisoForeground]::GetForegroundWindow(), [ref]$processIdValue);
-  if ($processIdValue -eq 0) { throw 'No foreground process is available.'; }
-  $p = Get-Process -Id $processIdValue -ErrorAction Stop;
-  [Console]::WriteLine($p.ProcessName + '.exe');
+  if ($processIdValue -eq 0) { [Console]::WriteLine(''); continue; }
+  try {
+    $p = [System.Diagnostics.Process]::GetProcessById($processIdValue);
+    try { [Console]::WriteLine($p.ProcessName + '.exe'); }
+    finally { $p.Dispose(); }
+  } catch [System.ArgumentException], [System.InvalidOperationException] {
+    # The foreground process exited between the handle and name queries.
+    [Console]::WriteLine('');
+  }
 }
 `;
 const MAC_QUERY = `ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js`;
@@ -42,6 +48,7 @@ export async function foregroundAppName(platform: NodeJS.Platform = process.plat
     });
     stdout = await reader.read();
     if (windowsReader !== reader) throw new Error('Foreground application lookup was stopped.');
+    if (stdout === '') return null;
     try { return parseForegroundAppName(stdout); }
     catch (error) {
       reader.dispose();

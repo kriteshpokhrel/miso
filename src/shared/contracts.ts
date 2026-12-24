@@ -6,6 +6,13 @@ export type CareAction = 'feed' | 'pet' | 'play';
 export type CommentFrequency = 'off' | 'quiet' | 'balanced' | 'chatty';
 export type CoatPattern = 'single' | 'dual';
 export type MotionLevel = 'still' | 'gentle' | 'lively';
+export type Personality = 'playful' | 'sleepy' | 'independent' | 'affectionate' | 'balanced';
+export type PetActivity = 'stretch' | 'groom' | 'peek' | 'dangle';
+
+export function isPetName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 20
+    && !/[<>\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value);
+}
 export interface PetMotion {
   state: 'idle' | 'walking' | 'hopping' | 'falling' | 'dragging' | 'home-arriving' | 'home-entering' | 'home-leaving';
   direction: -1 | 1;
@@ -39,6 +46,16 @@ export interface PetState {
 
 export interface Settings extends CoatColors {
   petSpecies: SpeciesId;
+  petNames: Record<SpeciesId, string>;
+  personality: Personality;
+  hat: boolean;
+  scarf: boolean;
+  glasses: boolean;
+  backpack: boolean;
+  seasonal: boolean;
+  buddy: boolean;
+  buddySpecies: SpeciesId | 'auto';
+  batterySaver: boolean;
   launchAtLogin: boolean;
   commentFrequency: CommentFrequency;
   allowedApps: string[];
@@ -87,6 +104,10 @@ export interface Snapshot {
   motion: PetMotion;
   systemReducedMotion: boolean;
   windowFollowing: string;
+  appCommentsUnavailable: boolean;
+  onBattery: boolean;
+  focusUntil: number;
+  activity: PetActivity | null;
 }
 
 export interface Attention {
@@ -113,12 +134,13 @@ export interface MisoApi {
   restore(): Promise<void>;
   openSettings(): Promise<void>;
   updateSettings(settings: Settings): Promise<Snapshot>;
+  setFocus(minutes: number): Promise<Snapshot>;
   downloadModel(consent: boolean): Promise<void>;
   cancelModelDownload(): Promise<void>;
   removeModel(): Promise<void>;
-  startDrag(): Promise<void>;
+  startDrag(throwBall?: boolean): Promise<void>;
   dragPet(): Promise<void>;
-  endDrag(): Promise<void>;
+  endDrag(cancelThrow?: boolean): Promise<void>;
   onSnapshot(listener: (snapshot: Snapshot) => void): () => void;
   onAttention(listener: (attention: Attention) => void): () => void;
   onMotion(listener: (motion: PetMotion) => void): () => void;
@@ -126,6 +148,16 @@ export interface MisoApi {
 
 export const DEFAULT_SETTINGS: Settings = {
   petSpecies: DEFAULT_SPECIES,
+  petNames: { cat: 'Miso', dog: 'Miso', panda: 'Miso', octopus: 'Miso' },
+  personality: 'balanced',
+  hat: false,
+  scarf: false,
+  glasses: false,
+  backpack: false,
+  seasonal: false,
+  buddy: false,
+  buddySpecies: 'auto',
+  batterySaver: true,
   launchAtLogin: true,
   commentFrequency: 'quiet',
   allowedApps: [],

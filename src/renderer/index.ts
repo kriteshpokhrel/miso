@@ -1,5 +1,5 @@
 import type { CareAction, CoatColors, CoatPattern, CommentFrequency, MotionLevel, MisoApi, Settings, Snapshot } from '../shared/contracts.js';
-import { IDLE_MOTION } from '../shared/contracts.js';
+import { IDLE_MOTION, isPetName } from '../shared/contracts.js';
 import { getSpecies, PET_SPECIES, type SpeciesId } from '../shared/species.js';
 import { CARE_PRIMARY, CARE_SECONDARY, careOrbit, type CareChoice } from '../shared/pet-ui.js';
 import { COAT_PALETTES } from './coats.js';
@@ -37,6 +37,16 @@ const cancelButton = element<HTMLButtonElement>('cancel-download-button');
 const removeButton = element<HTMLButtonElement>('remove-model-button');
 const cat = element('cat');
 const inputs = {
+  petNames: element<HTMLInputElement>('pet-name'),
+  personality: element<HTMLSelectElement>('personality'),
+  hat: element<HTMLInputElement>('hat'),
+  scarf: element<HTMLInputElement>('scarf'),
+  glasses: element<HTMLInputElement>('glasses'),
+  backpack: element<HTMLInputElement>('backpack'),
+  seasonal: element<HTMLInputElement>('seasonal'),
+  buddy: element<HTMLInputElement>('buddy'),
+  buddySpecies: element<HTMLSelectElement>('buddy-species'),
+  batterySaver: element<HTMLInputElement>('battery-saver'),
   launchAtLogin: element<HTMLInputElement>('launch-at-login'),
   commentFrequency: element<HTMLSelectElement>('comment-frequency'),
   motionLevel: element<HTMLSelectElement>('motion-level'),
@@ -81,8 +91,17 @@ const speciesChoices = Object.entries(PET_SPECIES).map(([id, definition]) => {
   return button;
 });
 element('pet-species').replaceChildren(...speciesChoices);
+inputs.buddySpecies.replaceChildren(new Option('Automatic', 'auto'),
+  ...Object.entries(PET_SPECIES).map(([id, definition]) => new Option(definition.label, id)));
 
 function renderSpecies(): void {
+  if (draft) {
+    const name = draft.petNames[draft.petSpecies];
+    if (inputs.petNames.value !== name) inputs.petNames.value = name;
+    showText('pet-name-label', `${getSpecies(draft.petSpecies).label} name`);
+    inputs.petNames.setAttribute('aria-invalid', String(!isPetName(name)));
+    element('name-error').hidden = isPetName(name);
+  }
   for (const choice of speciesChoices) {
     const selected = choice.dataset.species === draft?.petSpecies;
     choice.setAttribute('aria-checked', String(selected));
@@ -116,8 +135,11 @@ element('pet-species').addEventListener('keydown', event => {
 
 function renderCoat(): void {
   if (!draft || !snapshot || !isSettings) return;
+  element('buddy-choice').hidden = !draft.buddy;
   showText('species-personality', getSpecies(draft.petSpecies).personality);
-  element('coat-preview').setAttribute('aria-label', `Live 3D preview of Miso the ${getSpecies(draft.petSpecies).label.toLowerCase()}`);
+  const name = draft.petNames[draft.petSpecies].trim() || 'Miso';
+  showText('preview-name', name);
+  element('coat-preview').setAttribute('aria-label', `Live 3D preview of ${name} the ${getSpecies(draft.petSpecies).label.toLowerCase()}`);
   inputs.accentColor.disabled = draft.coatPattern === 'single';
   showText('coat-color-value', draft.coatColor.toUpperCase());
   showText('accent-color-value', draft.accentColor.toUpperCase());
@@ -132,7 +154,7 @@ function renderCoat(): void {
       active: coatPage,
       snapshot: {
         ...snapshot, settings: { ...draft }, pet: { ...snapshot.pet, species: draft.petSpecies, mood: 'idle', atHome: false },
-        careMenuOpen: false, comment: null, moving: false, motion: { ...IDLE_MOTION }, attention: { x: 0, y: 0, nearby: false },
+        careMenuOpen: false, comment: null, activity: null, moving: false, motion: { ...IDLE_MOTION }, attention: { x: 0, y: 0, nearby: false },
       },
     },
   }));
@@ -151,7 +173,7 @@ function describeError(error: unknown): string {
 }
 
 function renderError(): void {
-  const message = localError || snapshot?.error || '';
+  const message = localError || (isSettings || view === 'pet' ? snapshot?.error : '') || '';
   const target = element(`${view}-error`);
   target.textContent = message;
   target.hidden = !message;
@@ -198,7 +220,16 @@ for (const app of COMMON_APPS) {
 
 function updateSaveState(): void {
   saveButton.disabled = saving || dirty.size === 0;
-  saveButton.textContent = saving ? 'Saving…' : 'Save preferences';
+  saveButton.textContent = saving ? 'Saving…' : 'Save changes';
+  if (draft && snapshot) {
+    const pending = draft.followWindow !== snapshot.settings.followWindow
+      || draft.stayPut !== snapshot.settings.stayPut || draft.motionLevel !== snapshot.settings.motionLevel;
+    showText('window-follow-status', !pending ? snapshot.windowFollowing
+      : !draft.followWindow ? 'Save to turn Follow off.'
+      : draft.stayPut ? 'Turn off Stay in place to allow following.'
+      : draft.motionLevel === 'still' ? 'Choose Gentle or Lively to allow following.'
+      : 'Save to apply your movement settings.');
+  }
 }
 
 function writeInput(key: SettingKey, settings: Settings): void {
@@ -214,11 +245,11 @@ function writeInput(key: SettingKey, settings: Settings): void {
     inputs.commentFrequency.value = settings.commentFrequency;
   } else if (key === 'motionLevel') {
     inputs.motionLevel.value = settings.motionLevel;
-  } else if (key === 'petSpecies') {
+  } else if (key === 'petSpecies' || key === 'petNames') {
     renderSpecies();
   } else if (key === 'petSize') {
     inputs.petSize.value = String(settings.petSize);
-  } else if (key === 'coatColor' || key === 'accentColor' || key === 'coatPattern') {
+  } else if (key === 'coatColor' || key === 'accentColor' || key === 'coatPattern' || key === 'personality' || key === 'buddySpecies') {
     inputs[key].value = settings[key];
   } else {
     inputs[key].checked = settings[key];
@@ -231,9 +262,12 @@ function syncSettings(next: Settings): void {
     // Background snapshots must never replace a field the user is editing.
     if (dirty.has(key)) continue;
     if (key === 'allowedApps') draft.allowedApps = [...next.allowedApps];
+    else if (key === 'petNames') draft.petNames = { ...next.petNames };
+    else if (key === 'personality') draft.personality = next.personality;
     else if (key === 'commentFrequency') draft.commentFrequency = next.commentFrequency;
     else if (key === 'motionLevel') draft.motionLevel = next.motionLevel;
     else if (key === 'petSpecies') draft.petSpecies = next.petSpecies;
+    else if (key === 'buddySpecies') draft.buddySpecies = next.buddySpecies;
     else if (key === 'petSize') draft.petSize = next.petSize;
     else if (key === 'coatPattern') draft.coatPattern = next.coatPattern;
     else if (key === 'coatColor' || key === 'accentColor') draft[key] = next[key];
@@ -242,6 +276,10 @@ function syncSettings(next: Settings): void {
   }
   updateSaveState();
   renderCoat();
+}
+
+function savedName(next: Snapshot): string {
+  return next.settings.petNames[next.pet.species];
 }
 
 function renderPet(next: Snapshot): void {
@@ -253,11 +291,11 @@ function renderPet(next: Snapshot): void {
   const article = /^[aeiou]/i.test(speciesLabel) ? 'an' : 'a';
   const activity = mood === 'home' ? 'going home' : mood === 'mimicking' ? 'pretending to work on a tiny laptop'
     : mood === 'irritated' ? 'theatrically grumpy' : mood === 'purring' ? definition.affectionLabel : mood;
-  cat.setAttribute('aria-label', `Miso, ${article} ${speciesLabel}, is ${activity}. Open care menu.`);
+  cat.setAttribute('aria-label', `${savedName(next)}, ${article} ${speciesLabel}, is ${activity}. Open care menu.`);
   cat.dataset.speaking = String(Boolean(next.comment));
   const atHome = next.pet.atHome || mood === 'home';
   showText('sleep-action-label', mood === 'sleeping' ? 'Wake' : 'Sleep');
-  element('care-sleep').setAttribute('aria-label', mood === 'sleeping' ? 'Wake Miso' : 'Let Miso sleep');
+  element('care-sleep').setAttribute('aria-label', mood === 'sleeping' ? `Wake ${savedName(next)}` : `Let ${savedName(next)} sleep`);
   cat.setAttribute('aria-busy', String(careBusy));
   cat.setAttribute('aria-disabled', String(atHome));
   cat.setAttribute('aria-expanded', String(next.careMenuOpen));
@@ -265,26 +303,31 @@ function renderPet(next: Snapshot): void {
 }
 
 function renderCare(next: Snapshot): void {
+  const name = savedName(next);
   const asleep = next.pet.mood === 'sleeping';
   const hungry = next.pet.mood === 'hungry';
   petMenu.dataset.species = next.pet.species;
   petMenu.dataset.labels = String(next.settings.alwaysShowCareLabels);
-  if (petMenu.dataset.below !== String(next.careBelow)) {
+  if (petMenu.dataset.below !== String(next.careBelow) || petMenu.dataset.size !== String(next.settings.petSize)) {
+    petMenu.dataset.size = String(next.settings.petSize);
     petMenu.dataset.below = String(next.careBelow);
     positionCare();
   }
   showText('pet-action-label', asleep ? 'Wake' : 'Pet');
-  element('care-pet').setAttribute('aria-label', asleep ? 'Wake Miso with a pat' : 'Pet Miso');
+  element('care-pet').setAttribute('aria-label', asleep ? `Wake ${name} with a pat` : `Pet ${name}`);
+  element('care-play').setAttribute('aria-label', `Play with ${name}`);
+  element('care-home').setAttribute('aria-label', `Send ${name} home`);
   element('care-feed').dataset.hungry = String(hungry);
-  element('care-feed').setAttribute('aria-label', hungry ? 'Feed Miso, hungry' : 'Feed Miso');
+  element('care-feed').setAttribute('aria-label', hungry ? `Feed ${name}, hungry` : `Feed ${name}`);
   element('care-sleep').dataset.active = String(asleep);
   const roam = next.settings.stayPut || next.settings.motionLevel === 'still';
   showText('stay-action-label', roam ? 'Roam' : 'Stay');
   element('care-stay').dataset.active = String(roam);
-  element('care-stay').setAttribute('aria-label', roam ? 'Let Miso roam' : 'Keep Miso here');
+  element('care-stay').setAttribute('aria-label', roam ? `Let ${name} roam` : `Keep ${name} here`);
   element('care-follow').setAttribute('aria-checked', String(next.settings.followWindow));
+  showText('follow-action-label', next.settings.followWindow ? 'Follow on' : 'Follow off');
   showText('sleep-action-label', next.pet.mood === 'sleeping' ? 'Wake' : 'Sleep');
-  element('care-sleep').setAttribute('aria-label', next.pet.mood === 'sleeping' ? 'Wake Miso' : 'Let Miso sleep');
+  element('care-sleep').setAttribute('aria-label', asleep ? `Wake ${name}` : `Let ${name} sleep`);
   const wasOpen = !petMenu.hidden;
   petMenu.hidden = !isCare || !next.careMenuOpen;
   petMenu.inert = petMenu.hidden;
@@ -326,10 +369,39 @@ function renderModel(next: Snapshot): void {
   consent.disabled = modelBusy !== null;
   if (downloading && modelBusy === 'download') showText('model-action-status', '');
   showText('mode-label', next.settings.commentFrequency === 'off' ? 'Comments off'
+    : next.appCommentsUnavailable && next.settings.aiEnabled && model.phase === 'ready'
+      ? 'App comments unavailable. Using built-in phrases and retrying automatically.'
     : next.settings.aiEnabled && model.phase === 'ready' ? 'Local AI enabled' : 'Built-in phrases');
   showText('ai-note', next.settings.aiEnabled && model.phase !== 'ready'
     ? 'Using built-in phrases until the optional model is ready.'
     : next.settings.aiEnabled ? 'Runs on this device for the apps you choose.' : 'Optional. Miso can chat without a download.');
+}
+
+const focusButtons = [25, 50, 0].map(minutes => ({
+  minutes, button: element<HTMLButtonElement>(`focus-${minutes || 'end'}`),
+}));
+let focusBusy = false;
+
+function renderFocus(next: Snapshot): void {
+  const active = next.focusUntil > Date.now();
+  const end = active ? new Date(next.focusUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  showText('focus-status', active ? `Quiet until ${end}.` : 'Pause roaming and comments immediately. Your pet works alongside you.');
+  for (const { button, minutes } of focusButtons) {
+    button.hidden = active !== (minutes === 0);
+    button.disabled = focusBusy || button.hidden;
+  }
+}
+
+if (isSettings) for (const { button, minutes } of focusButtons) {
+  button.addEventListener('click', () => {
+    if (!snapshot || focusBusy || button.disabled) return;
+    focusBusy = true;
+    renderFocus(snapshot);
+    void operation(async () => receive(await api.setFocus(minutes)), 'Could not change focus time.').finally(() => {
+      focusBusy = false;
+      if (snapshot) renderFocus(snapshot);
+    });
+  });
 }
 
 function receive(next: Snapshot): void {
@@ -339,15 +411,20 @@ function receive(next: Snapshot): void {
   if (isSettings) {
     if (firstSnapshot) form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea').forEach(control => { control.disabled = false; });
     syncSettings(next.settings);
-    const activity = next.pet.mood === 'idle' ? 'keeping you company'
+    renderFocus(next);
+    showText('battery-note', next.onBattery && next.settings.batterySaver
+      ? 'On battery now. Drawing fewer frames.' : 'Draw fewer frames when running on battery.');
+    const activity = next.activity ? { stretch: 'stretching', groom: 'grooming', peek: 'peeking', dangle: 'dangling' }[next.activity]
+      : next.pet.mood === 'idle' ? 'keeping you company'
       : next.pet.mood === 'purring' ? getSpecies(next.pet.species).affectionLabel : next.pet.mood;
-    showText('presence-text', next.pet.atHome ? 'Miso is resting at home. Needs and comments are paused.' : `Miso is ${activity}.`);
-    showText('login-note', next.packaged ? 'Launch at sign-in, ready to keep you company.' : 'Launch at sign-in is packaged-app only. This preference is saved, but unavailable in development.');
+    showText('presence-text', next.pet.atHome ? `${savedName(next)} is resting at home. Needs and comments are paused.` : `${savedName(next)} is ${activity}.`);
+    showText('restore-button', `Bring ${savedName(next)} back`);
+    showText('login-note', next.packaged ? 'Start automatically when you log in.' : 'Only available in the installed app. Your choice will still be saved.');
     renderModel(next);
     element('system-motion-note').hidden = !next.systemReducedMotion;
-    showText('window-follow-status', next.windowFollowing);
   } else {
     if (view === 'pet') renderPet(next);
+    if (view === 'speech') element('speech-view').setAttribute('aria-label', `${savedName(next)} says`);
     renderCare(next);
     const speech = view === 'speech' && !next.careMenuOpen ? next.comment || '' : '';
     showText('speech', speech);
@@ -369,12 +446,19 @@ async function operation(task: () => Promise<unknown>, failure: string): Promise
 }
 
 for (const key of Object.keys(inputs) as Array<keyof typeof inputs>) {
-  inputs[key].addEventListener(key === 'allowedApps' || key === 'coatColor' || key === 'accentColor' ? 'input' : 'change', () => {
+  inputs[key].addEventListener(key === 'petNames' || key === 'allowedApps' || key === 'coatColor' || key === 'accentColor' ? 'input' : 'change', () => {
     if (!draft) return;
     dirty.set(key, ++revision);
     if (key === 'allowedApps') {
       const names = validateApps();
       if (names) draft.allowedApps = names;
+    } else if (key === 'petNames') {
+      draft.petNames = { ...draft.petNames, [draft.petSpecies]: inputs.petNames.value };
+      renderSpecies();
+    } else if (key === 'buddySpecies') {
+      draft.buddySpecies = inputs.buddySpecies.value as Settings['buddySpecies'];
+    } else if (key === 'personality') {
+      draft.personality = inputs.personality.value as Settings['personality'];
     } else if (key === 'commentFrequency') {
       draft.commentFrequency = inputs.commentFrequency.value as CommentFrequency;
     } else if (key === 'petSize') {
@@ -422,26 +506,39 @@ element('revert-coat').addEventListener('click', () => {
   updateSaveState();
   renderCoat();
 });
-function selectSettingsPage(coat: boolean): void {
-  coatPage = coat;
-  element('company-panel').hidden = coat;
-  element('coat-panel').hidden = !coat;
-  element('model-section').hidden = coat;
-  element('gesture-hint').hidden = !coat;
-  element('company-page').setAttribute('aria-pressed', String(!coat));
-  element('coat-page').setAttribute('aria-pressed', String(coat));
+const settingsPages = ['coat', 'style', 'movement', 'company', 'privacy'] as const;
+function selectSettingsPage(selected: typeof settingsPages[number]): void {
+  for (const name of settingsPages) {
+    element(`${name}-panel`).hidden = name !== selected;
+    element(`${name}-page`).setAttribute('aria-pressed', String(name === selected));
+  }
+  coatPage = selected === 'coat' || selected === 'style';
+  element('pet-editor').hidden = !coatPage;
+  element('model-section').hidden = selected !== 'privacy';
+  element('messages-panel').hidden = selected !== 'company';
+  element('gesture-hint').hidden = selected !== 'coat';
+  element('settings-content').scrollTop = 0;
   renderCoat();
 }
-element('company-page').addEventListener('click', () => selectSettingsPage(false));
-element('coat-page').addEventListener('click', () => selectSettingsPage(true));
+for (const name of settingsPages) element(`${name}-page`).addEventListener('click', () => selectSettingsPage(name));
 
 form.addEventListener('submit', event => {
   event.preventDefault();
   if (!draft || saving || !snapshot) return;
+  const petNames = { ...draft.petNames };
+  for (const species of Object.keys(PET_SPECIES) as SpeciesId[]) {
+    if (!isPetName(petNames[species])) {
+      selectSettingsPage('coat');
+      chooseSpecies(species);
+      inputs.petNames.focus();
+      return;
+    }
+    petNames[species] = petNames[species].trim();
+  }
   const names = validateApps();
-  if (!names) { appsInput.focus(); return; }
+  if (!names) { selectSettingsPage('privacy'); appsInput.focus(); return; }
   draft.allowedApps = names;
-  const sent = { ...draft, allowedApps: [...names] };
+  const sent = { ...draft, petNames, allowedApps: [...names] };
   const sentRevisions = new Map(dirty);
   saving = true;
   updateSaveState();
@@ -469,6 +566,7 @@ function petCat(action: CareAction = 'pet'): void {
 }
 
 interface DragSession {
+  throwBall: boolean;
   pointerId: number;
   startX: number;
   startY: number;
@@ -493,6 +591,7 @@ async function finishDrag(cancelled: boolean): Promise<void> {
   drag = undefined;
   current.ended = true;
   cat.dataset.dragging = 'false';
+  cat.dataset.aiming = 'false';
   if (cat.hasPointerCapture(current.pointerId)) cat.releasePointerCapture(current.pointerId);
   if (!current.moved) {
     if (!cancelled) petCat();
@@ -502,7 +601,8 @@ async function finishDrag(cancelled: boolean): Promise<void> {
   try {
     await current.ready;
     await current.movement;
-    await api.endDrag();
+    if (current.throwBall && cancelled) await api.endDrag(true);
+    else await api.endDrag();
   } catch (error) { dragError(error); }
   finally { finishingDrag = false; }
 }
@@ -514,6 +614,7 @@ cat.addEventListener('pointerdown', event => {
   closePetMenu();
   cat.setPointerCapture(event.pointerId);
   drag = {
+    throwBall: event.shiftKey,
     pointerId: event.pointerId, startX: event.screenX, startY: event.screenY,
     moved: false, ended: false, lastMoveAt: -Infinity, movePending: false,
     ready: Promise.resolve(true), movement: Promise.resolve(),
@@ -527,11 +628,13 @@ cat.addEventListener('pointermove', event => {
     if (Math.hypot(event.screenX - current.startX, event.screenY - current.startY) < 4) return;
     current.moved = true;
     cat.dataset.dragging = 'true';
+    cat.dataset.aiming = String(current.throwBall);
     localError = '';
     renderError();
-    current.ready = api.startDrag().then(() => true, error => { dragError(error); return false; });
+    const start = current.throwBall ? api.startDrag(true) : api.startDrag();
+    current.ready = start.then(() => true, error => { dragError(error); return false; });
   }
-  if (current.movePending || performance.now() - current.lastMoveAt < 1000 / 30) return;
+  if (current.throwBall || current.movePending || performance.now() - current.lastMoveAt < 1000 / 30) return;
   current.movePending = true;
   current.movement = current.ready.then(async started => {
     if (!started || current.ended || performance.now() - current.lastMoveAt < 1000 / 30) return;
@@ -567,7 +670,8 @@ function preview(choice: CareChoice | null): void {
 function showPage(more: boolean, keyboard: boolean): void {
   preview(null);
   page = more ? CARE_SECONDARY : CARE_PRIMARY;
-  petMenu.setAttribute('aria-label', more ? 'More options for Miso' : 'Care for Miso');
+  const name = snapshot ? savedName(snapshot) : 'Miso';
+  petMenu.setAttribute('aria-label', more ? `More options for ${name}` : `Care for ${name}`);
   for (const choice of choices) careButton(choice).hidden = !page.includes(choice);
   if (keyboard) careButton(more ? 'stay' : 'sleep').focus();
   else petMenu.focus();
@@ -589,7 +693,7 @@ function positionCare(): void {
   const below = petMenu.dataset.below === 'true';
   choices.forEach((choice, index) => {
     const button = careButton(choice);
-    const point = careOrbit(index % CARE_PRIMARY.length, window.innerWidth, below, window.innerHeight);
+    const point = careOrbit(index % CARE_PRIMARY.length, window.innerWidth, below, window.innerHeight, Number(petMenu.dataset.size ?? 1));
     button.style.setProperty('--orbit-x', `${point.x}px`);
     button.style.setProperty('--orbit-y', `${point.y}px`);
     button.style.setProperty('--from-x', `${(window.innerWidth / 2 - point.x) * 0.13}px`);

@@ -41,11 +41,15 @@ test('every companion identity and its saved settings survive an actual state-fi
   try {
     const store = new StateStore(directory);
     for (const species of Object.keys(PET_SPECIES) as SpeciesId[]) {
-      await store.save({ version: 1, pet: createPet(1000, species), settings: { ...DEFAULT_SETTINGS, petSpecies: species } });
+      const settings = {
+        ...DEFAULT_SETTINGS, petSpecies: species, petNames: { ...DEFAULT_SETTINGS.petNames, [species]: 'Maple' },
+        personality: 'sleepy' as const, seasonal: true, hat: true, buddy: true, buddySpecies: species, batterySaver: false,
+      };
+      await store.save({ version: 1, pet: createPet(1000, species), settings });
       const result = await store.load();
       assert.equal(result.error, null);
       assert.equal(result.state?.pet.species, species);
-      assert.equal(result.state?.settings.petSpecies, species);
+      assert.deepEqual(result.state?.settings, settings);
     }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -21,9 +21,10 @@ const api: MisoApi = {
   downloadModel: (consent) => ipcRenderer.invoke('miso:download-model', consent),
   cancelModelDownload: () => ipcRenderer.invoke('miso:cancel-model'),
   removeModel: () => ipcRenderer.invoke('miso:remove-model'),
-  startDrag: () => ipcRenderer.invoke('miso:drag-start'),
+  setFocus: minutes => ipcRenderer.invoke('miso:focus', minutes),
+  startDrag: throwBall => ipcRenderer.invoke('miso:drag-start', throwBall),
   dragPet: () => ipcRenderer.invoke('miso:drag'),
-  endDrag: () => ipcRenderer.invoke('miso:drag-end'),
+  endDrag: cancelThrow => ipcRenderer.invoke('miso:drag-end', cancelThrow),
   onSnapshot: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot): void => listener(snapshot);
     ipcRenderer.on('miso:snapshot', handler);

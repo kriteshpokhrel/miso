@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { createToys } from './toy-kit.js';
-import { DEFAULT_SETTINGS, IDLE_MOTION, type CoatColors } from '../shared/contracts.js';
-import type { CharacterPose } from './pet-model.js';
+import { DEFAULT_SETTINGS, IDLE_MOTION } from '../shared/contracts.js';
+import type { CharacterPose, PetAppearance } from './pet-model.js';
+import { createWardrobe } from './pet-wardrobe.js';
 import type { SpeciesId } from '../shared/species.js';
 import { contactShadow, createStage, sculptCoat } from './pet-sculpt.js';
 import { createEyes } from './pet-eyes.js';
@@ -47,7 +48,10 @@ export function createCompanionKit(species: Exclude<SpeciesId, 'cat'>) {
   const lift = createLift();
   materials.add(coat.material);
   materials.add(contact.material);
-  function face(parent: THREE.Object3D, spacing: number, z: number, size: number, lip: number) {
+  let wardrobe: ReturnType<typeof createWardrobe>;
+  function face(parent: THREE.Object3D, skull: THREE.Object3D, body: THREE.Object3D,
+    spacing: number, z: number, size: number, lip: number) {
+    wardrobe = createWardrobe(species, parent, skull, body, toys, spacing, z, size, mesh, material);
     const expression = createEyes(parent, mesh, species === 'panda' ? white : ink, ink, spacing, z, size);
     materials.add(expression.material);
     const smile = line(parent, ink, [[-0.13, -0.3, lip], [0, -0.351, lip + 0.012], [0.13, -0.3, lip]], 0.018);
@@ -60,6 +64,7 @@ export function createCompanionKit(species: Exclude<SpeciesId, 'cat'>) {
     let previousMood = '';
     let moodStarted = 0;
     return { pose(state: CharacterPose, time: number, lookX: number, lookY: number, ease: number): void {
+      wardrobe.pose(walkBlend);
       const scared = state.motion?.state === 'falling';
       const asleep = state.mood === 'sleeping' && !scared;
       const happy = state.mood === 'purring' && !scared;
@@ -76,7 +81,8 @@ export function createCompanionKit(species: Exclude<SpeciesId, 'cat'>) {
     } };
   }
 
-  const { laptop, bowl, ball, house, poseHome } = createToys(root, character, species, mesh, material);
+  const toys = createToys(root, character, species, mesh, material);
+  const { laptop, bowl, ball, house, poseHome } = toys;
   const hearts = new THREE.Group();
   hearts.name = 'hearts';
   character.add(hearts);
@@ -148,7 +154,8 @@ export function createCompanionKit(species: Exclude<SpeciesId, 'cat'>) {
     return { time, dt, ease, movement, home, walking, falling, airborne, sleeping, typing, eating, flight, compression, carried, affection,
       sleep: sleepBlend, eat: eatBlend, walk: walkBlend, rest: restBlend, lookX, lookY };
   }
-  function setAppearance(colors: CoatColors): void {
+  function setAppearance(colors: PetAppearance): void {
+    wardrobe.dress(colors);
     fur.color.set(colors.coatColor);
     accent.color.set(colors.coatPattern === 'single' ? colors.coatColor : colors.accentColor);
     coat.paint(fur.color, accent.color);

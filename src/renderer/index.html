@@ -18,7 +18,7 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
   </head>
   <body>
     <main id="pet-view" hidden aria-label="Miso desktop companion">
-      <p id="pet-instructions" class="sr-only">Tap to pet. Drag to move. Right-click, Enter, Shift+F10 or the Menu key opens care and settings.</p>
+      <p id="pet-instructions" class="sr-only">Tap to pet. Drag to move. Shift-drag to throw a ball. Right-click, Enter, Shift+F10 or the Menu key opens care and settings.</p>
       <div id="cat" class="cat" data-mood="idle" role="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="pet-menu" aria-describedby="pet-instructions" aria-label="Miso, a cat, is resting. Open care menu.">
         <canvas id="pet-canvas" aria-hidden="true"></canvas>
       </div>
@@ -71,7 +71,7 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
           <svg viewBox="0 0 44 44" aria-hidden="true"><ellipse cx="22" cy="36" rx="12" ry="3" fill="#fff4dc"/><path fill="#9e87db" d="M22 35S9 25 9 17a13 13 0 0 1 26 0c0 8-13 18-13 18Z"/><circle cx="22" cy="17" r="5" fill="#fff7ed"/></svg><span id="stay-action-label">Stay</span>
         </button>
         <button id="care-follow" type="button" role="menuitemcheckbox" aria-checked="false" aria-label="Follow the active window" hidden>
-          <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="4" y="7" width="32" height="26" rx="5" fill="#fffaf0"/><path d="M4 15h32M10 11h1m4 0h1"/><path d="m19 19 19 7-7 3 4 7-5 3-4-8-5 6Z" fill="#6bc1ac"/></svg><span>Follow</span>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="4" y="7" width="32" height="26" rx="5" fill="#fffaf0"/><path d="M4 15h32M10 11h1m4 0h1"/><path d="m19 19 19 7-7 3 4 7-5 3-4-8-5 6Z" fill="#6bc1ac"/></svg><span id="follow-action-label">Follow off</span>
         </button>
         <button id="care-home" type="button" role="menuitem" aria-label="Send Miso home" hidden>
           <svg viewBox="0 0 44 44" aria-hidden="true"><path fill="#fff1cd" d="M8 20 22 8l14 12v17H8Z"/><path fill="#f18f76" d="m3 19 16-14q3-2 6 0l16 14-4 5L22 11 7 24Z"/><path d="M16 37v-8a6 6 0 0 1 12 0v8Z" fill="#a07862"/></svg><span>Home</span>
@@ -88,25 +88,43 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
     <main id="speech-view" hidden aria-label="Miso says"><p id="speech" class="speech" role="status" aria-live="polite" hidden></p><p id="speech-error" class="pet-error" role="alert" hidden></p></main>
     <main id="settings-view" class="settings" hidden>
       <header class="settings-header">
-        <div><h1><img src="icon.png" width="34" height="34" alt="">Miso<span class="name-dot" aria-hidden="true">.</span></h1><p>A little company. On your terms.</p></div>
+        <img src="icon.png" width="42" height="42" alt="">
+        <div><h1>Miso settings</h1><p id="presence-text" role="status">Loading your pet…</p></div>
         <button id="restore-button" type="button" class="secondary">Bring Miso back</button>
       </header>
-      <div class="presence"><span class="presence-dot" aria-hidden="true"></span><p id="presence-text" role="status">Getting to know Miso…</p><span id="mode-label">Scripted companion</span></div>
       <nav class="settings-pages" aria-label="Settings pages">
-        <button id="coat-page" type="button" class="secondary" aria-pressed="true" aria-controls="coat-panel">Pets</button>
+        <button id="coat-page" type="button" class="secondary" aria-pressed="true" aria-controls="coat-panel">My pet</button>
+        <button id="style-page" type="button" class="secondary" aria-pressed="false" aria-controls="style-panel">Style</button>
+        <button id="movement-page" type="button" class="secondary" aria-pressed="false" aria-controls="movement-panel">Movement</button>
         <button id="company-page" type="button" class="secondary" aria-pressed="false" aria-controls="company-panel">General</button>
+        <button id="privacy-page" type="button" class="secondary" aria-pressed="false" aria-controls="privacy-panel">Privacy</button>
       </nav>
-      <p id="gesture-hint" class="gesture-hint">Tap to pet or wake. Drag to carry. Right-click or press Enter for care.</p>
       <p id="settings-error" class="notice error" role="alert" hidden></p>
       <form id="settings-form" novalidate>
+        <div id="settings-content">
         <div id="company-panel" hidden>
-        <section aria-labelledby="everyday-heading">
-          <h2 id="everyday-heading">Everyday settings</h2>
-          <div class="setting-row">
-            <div><label for="launch-at-login">Morning pounce</label><p id="login-note">Launch at sign-in, ready to keep you company.</p></div>
-            <input id="launch-at-login" type="checkbox" aria-describedby="login-note">
+        <section aria-labelledby="focus-heading">
+          <h2 id="focus-heading">Focus time</h2>
+          <p id="focus-status" role="status">Start a quiet session now. No need to save preferences.</p>
+          <div class="focus-actions">
+            <button type="button" class="secondary" id="focus-25" disabled>Start 25 min</button>
+            <button type="button" class="secondary" id="focus-50" disabled>Start 50 min</button>
+            <button type="button" class="secondary" id="focus-end" hidden disabled>End focus</button>
           </div>
         </section>
+        <section aria-labelledby="everyday-heading">
+          <h2 id="everyday-heading">Startup and power</h2>
+          <div class="setting-row">
+            <div><label for="launch-at-login">Open Miso at sign-in</label><p id="login-note">Start automatically when you log in.</p></div>
+            <input id="launch-at-login" type="checkbox" aria-describedby="login-note">
+          </div>
+          <div class="setting-row">
+            <div><label for="battery-saver">Battery saver</label><p id="battery-note">Draw fewer frames when running on battery.</p></div>
+            <input id="battery-saver" type="checkbox" aria-describedby="battery-note">
+          </div>
+        </section>
+        </div>
+        <div id="privacy-panel" hidden>
         <section aria-labelledby="privacy-heading">
           <h2 id="privacy-heading">Apps Miso may recognize</h2>
           <p>Choose app names for optional local comments. Never window titles or contents. Nothing is selected by default.</p>
@@ -128,27 +146,54 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
             <textarea id="allowed-apps" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="devenv.exe&#10;Safari" aria-describedby="apps-hint apps-error"></textarea>
             <p id="apps-error" class="field-error" hidden></p>
           </details>
+          <p id="mode-label" role="status"></p>
           <div class="setting-row ai-row">
             <div><label for="ai-enabled">Use local AI for comments</label><p id="ai-note">Off by default. Requires the optional model below.</p></div>
             <input id="ai-enabled" type="checkbox" aria-describedby="ai-note">
           </div>
         </section>
         </div>
+        <div id="pet-editor">
+          <figure class="coat-preview">
+            <div class="coat-stage"><canvas id="coat-preview" role="img" aria-label="Live 3D preview"></canvas></div>
+            <figcaption><strong id="preview-name">Miso</strong></figcaption>
+          </figure>
         <section id="coat-panel" aria-labelledby="coat-heading">
-          <h2 id="coat-heading">Choose your companion</h2>
+          <h2 id="coat-heading">Choose a pet</h2>
           <div class="selected-pet">
             <div id="pet-species" role="radiogroup" aria-labelledby="coat-heading" aria-describedby="species-personality"></div>
             <p id="species-personality" class="field-hint">Affectionate. Playful. A little mischievous.</p>
           </div>
-          <div class="coat-editor">
-            <figure class="coat-preview">
-              <div class="coat-stage"><canvas id="coat-preview" role="img" aria-label="Live 3D preview of Miso’s coat"></canvas></div>
-              <figcaption>Preview · Save to bring your changes to the desktop</figcaption>
-            </figure>
+          <div class="pet-identity">
+            <div>
+              <label class="field-label" for="pet-name" id="pet-name-label">Name</label>
+              <input id="pet-name" type="text" maxlength="20" autocomplete="off" spellcheck="false" aria-describedby="name-note name-error">
+              <p class="field-hint" id="name-note">Each pet keeps its own name.</p>
+              <p class="field-error" id="name-error" role="alert" hidden>Use 1 to 20 characters without angle brackets or control characters.</p>
+            </div>
+            <div>
+              <label class="field-label" for="personality">Personality</label>
+              <select id="personality" aria-describedby="personality-note">
+                <option value="balanced">Balanced</option><option value="playful">Playful</option><option value="sleepy">Sleepy</option>
+                <option value="independent">Independent</option><option value="affectionate">Affectionate</option>
+              </select>
+              <p class="field-hint" id="personality-note">Applies to all your pets.</p>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><label for="buddy">Bring a buddy</label><p id="buddy-note">Both pets share care and a home.</p></div>
+            <input id="buddy" type="checkbox" aria-describedby="buddy-note">
+          </div>
+          <div class="setting-row" id="buddy-choice" hidden>
+            <label for="buddy-species">Buddy</label>
+            <select id="buddy-species"></select>
+          </div>
+        </section>
+        <section id="style-panel" hidden aria-labelledby="style-heading">
+          <h2 id="style-heading">Coat and accessories</h2>
             <div class="coat-fields">
-              <label for="coat-pattern" class="field-label">A little contrast?</label>
-              <select id="coat-pattern" aria-describedby="coat-pattern-note"><option value="single">Single tone</option><option value="dual">Dual tone</option></select>
-              <p id="coat-pattern-note" class="field-hint">One color, or a little contrast.</p>
+              <label for="coat-pattern" class="field-label">Pattern</label>
+              <select id="coat-pattern"><option value="single">Single tone</option><option value="dual">Dual tone</option></select>
               <div class="coat-color-row">
                 <div><label for="coat-color">Coat color</label><output id="coat-color-value" for="coat-color"></output></div>
                 <input id="coat-color" type="color" aria-describedby="coat-color-value" value="#bda6df">
@@ -160,10 +205,8 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
               <p id="accent-note" class="sr-only">Your contrast color is kept when you switch to single tone.</p>
               <button id="revert-coat" type="button" class="secondary" disabled>Revert coat edits</button>
             </div>
-          </div>
-          <p id="coat-preview-error" class="notice error" role="alert" hidden></p>
           <fieldset class="coat-palettes">
-            <legend>A few good pairings</legend>
+            <legend>Color presets</legend>
             <div class="coat-palette-options">
               <button id="palette-lilac" type="button" class="coat-preset secondary" aria-pressed="false" disabled>Lilac cream</button>
               <button id="palette-cocoa" type="button" class="coat-preset secondary" aria-pressed="false" disabled>Cocoa cream</button>
@@ -171,34 +214,59 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
               <button id="palette-cloud" type="button" class="coat-preset secondary" aria-pressed="false" disabled>Storm cloud</button>
             </div>
           </fieldset>
-          <h2 class="behavior-heading">A little personality</h2>
+          <fieldset class="accessories">
+            <legend>Accessories</legend>
+            <div class="accessory-options">
+              <label><input id="hat" type="checkbox">Hat</label>
+              <label><input id="scarf" type="checkbox">Scarf</label>
+              <label><input id="glasses" type="checkbox">Glasses</label>
+              <label><input id="backpack" type="checkbox">Backpack</label>
+            </div>
+          </fieldset>
           <div class="setting-row">
-            <div><label for="pet-size">Pocket or pounce?</label><p id="size-note">Size on your desktop.</p></div>
+            <div><label for="seasonal">Seasonal touches</label><p id="seasonal-note">A matching pin and cottage decorations change with the seasons.</p></div>
+            <input id="seasonal" type="checkbox" aria-describedby="seasonal-note">
+          </div>
+        </section>
+        </div>
+        <p id="coat-preview-error" class="notice error" role="alert" hidden></p>
+        <aside id="gesture-hint" class="gesture-hint">
+          <h2>Desktop shortcuts</h2>
+          <dl><dt>Click</dt><dd>Pet or wake</dd><dt>Drag</dt><dd>Carry</dd>
+          <dt>Right-click or Enter</dt><dd>Open care</dd><dt>Shift + drag</dt><dd>Throw a ball</dd></dl>
+        </aside>
+        <section id="movement-panel" hidden aria-labelledby="movement-heading">
+          <h2 id="movement-heading">Size and movement</h2>
+          <div class="setting-row">
+            <div><label for="pet-size">Pet size</label><p id="size-note">Care buttons and speech stay full size.</p></div>
             <select id="pet-size" aria-describedby="size-note"><option value="0.5">Tiny · 50%</option><option value="0.6">Mini · 60%</option><option value="0.7">Pocket · 70%</option><option value="0.8">Little · 80%</option><option value="0.9">Cozy · 90%</option><option value="1">Just right · 100%</option><option value="1.3">Big paws · 130%</option><option value="1.5">Full pounce · 150%</option></select>
           </div>
           <div class="setting-row">
-            <div><label for="motion-level">Paw pace</label><p id="motion-note">Still pauses motion. Gentle strolls occasionally. Lively explores more.</p></div>
+            <div><label for="motion-level">Activity level</label><p id="motion-note">Choose how often your pet moves. Still pauses animation.</p></div>
             <select id="motion-level" aria-describedby="motion-note system-motion-note"><option value="still">Still</option><option value="gentle">Gentle</option><option value="lively">Lively</option></select>
           </div>
           <p id="system-motion-note" class="field-hint" hidden>Motion is paused by your system's reduced-motion preference.</p>
           <div class="setting-row">
-            <div><label for="follow-window">A window seat</label><p id="window-follow-note">Stroll along the active window's top edge when there is room above it.</p><p id="window-follow-status" role="status"></p></div>
+            <div><label for="follow-window">Follow the active window</label><p id="window-follow-note">Leave room above a window for your pet to sit on its top edge.</p><p id="window-follow-status" role="status"></p></div>
             <input id="follow-window" type="checkbox" aria-describedby="window-follow-note window-follow-status">
           </div>
           <div class="setting-row">
-            <div><label for="stay-put">Stay, please</label><p id="stay-note">Keep this position. Animations stay on; you can still carry your pet.</p></div>
+            <div><label for="stay-put">Stay in place</label><p id="stay-note">Stops roaming and following. You can still carry your pet.</p></div>
             <input id="stay-put" type="checkbox" aria-describedby="stay-note">
           </div>
+        </section>
+        <section id="messages-panel" hidden aria-labelledby="messages-heading">
+          <h2 id="messages-heading">Care and messages</h2>
           <div class="setting-row">
             <div><label for="care-labels">Always show care labels</label><p id="care-labels-note">Otherwise, point at a button or use the arrow keys to see its name.</p></div>
             <input id="care-labels" type="checkbox" aria-describedby="care-labels-note">
           </div>
           <div class="setting-row">
-            <div><label for="comment-frequency">Talkativeness</label><p id="frequency-note">Care reactions work even with comments off.</p></div>
+            <div><label for="comment-frequency">Comments</label><p id="frequency-note">Care reactions work even with comments off.</p></div>
             <select id="comment-frequency" aria-describedby="frequency-note"><option value="off">Comments off</option><option value="quiet">Quiet</option><option value="balanced">Balanced</option><option value="chatty">Chatty</option></select>
           </div>
           <div class="setting-row">
-            <div><label for="break-reminders">Stretch those paws</label><p id="break-note">A gentle break suggestion every 45 active minutes. Quiet during sleep, at Home or with comments off.</p></div>
+            <div><label for="break-reminders">Break reminders</label><p id="break-note">Every 45 active minutes. Paused during sleep, at Home or with comments off.</p></div>
             <input id="break-reminders" type="checkbox" aria-describedby="break-note">
           </div>
         </section>
@@ -221,9 +289,9 @@ FORM: Approved compact utility sheet and original real-time 3D character; user-p
         <label id="consent-label" class="consent"><input id="download-consent" type="checkbox"><span>I agree to download and store this optional model on this device.</span></label>
         <div class="model-actions"><button id="download-button" type="button" disabled>Download model</button><button id="cancel-download-button" type="button" class="secondary" hidden>Cancel download</button><button id="remove-model-button" type="button" class="secondary" hidden>Remove model</button><span id="model-action-status" role="status"></span></div>
       </section>
-        <div class="save-bar"><p id="save-status" role="status" aria-live="polite">Your preferences stay on this device.</p><button id="save-button" type="submit" disabled>Save preferences</button></div>
+        </div>
+        <div class="save-bar"><p id="save-status" role="status" aria-live="polite">Changes apply when you save.</p><button id="save-button" type="submit" disabled>Save changes</button></div>
       </form>
-      <footer>No accounts. No telemetry. Just company.<span>Miso · desktop prototype</span></footer>
     </main>
   </body>
 </html>

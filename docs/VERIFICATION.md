@@ -1,5 +1,28 @@
 # Prototype verification
 
+## Window lookup and buddy selection — Windows local 1.0.5
+
+182 tests passed, including empty frames, a missing foreground process,
+duplicate popup errors, saved buddy choices and alternating hops. Typecheck,
+build, development and packaged Windows smoke passed. Native smoke checked
+a cat with a panda and a draft-only switch to octopus. Both Windows helpers
+responded to cold and warm reads; the exact original transient Windows state
+was not reproduced. The unsigned installer was not installed.
+
+## Companion features and Settings — Windows local 1.0.3
+
+- 179 tests passed, plus typecheck and build. Development Electron and
+  `release\win-unpacked\Miso.exe --smoke-test` completed with exit 0.
+  The packaged renderer HTML, CSS and both bundles matched the local build.
+- Native checks covered all five Settings pages at 500x540, Save visibility,
+  model disclosure bounds, preview and persistence, Tiny ledges, maximized
+  fallback, both wheel pages, Focus, fetch, wardrobe and buddy rendering.
+  The smoke uses isolated data and controlled ledge geometry. A separate
+  Windows reader check used a restored and maximized test window at 125% DPI.
+- The x64 NSIS installer is unsigned and was not installed. Physical
+  multi-display transitions, sustained battery savings, clean-machine upgrade
+  and macOS behavior remain unverified.
+
 ## Care Wheel, cottage and speech — Windows, 2026-12-23
 
 - 152 tests passed, plus typecheck and build. Development Electron and the

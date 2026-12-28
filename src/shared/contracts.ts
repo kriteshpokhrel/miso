@@ -7,7 +7,8 @@ export type CommentFrequency = 'off' | 'quiet' | 'balanced' | 'chatty';
 export type CoatPattern = 'single' | 'dual';
 export type MotionLevel = 'still' | 'gentle' | 'lively';
 export type Personality = 'playful' | 'sleepy' | 'independent' | 'affectionate' | 'balanced';
-export type PetActivity = 'stretch' | 'groom' | 'peek' | 'dangle';
+export type PetActivity = 'stretch' | 'groom' | 'peek' | 'dangle' | 'watch' | 'sneeze'
+  | 'story' | 'nest' | 'invite' | 'welcome' | 'retrieve' | 'catch' | 'intercept';
 
 export function isPetName(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 20
@@ -28,6 +29,7 @@ export interface CoatColors {
 }
 
 export interface PetState {
+  keepsBall?: boolean;
   species: SpeciesId;
   hunger: number;
   energy: number;

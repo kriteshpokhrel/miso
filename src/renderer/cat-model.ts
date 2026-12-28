@@ -152,7 +152,7 @@ export function createCatModel() {
   let affection = 0;
   let lookX = 0;
   let lookY = 0;
-  const idlePose = createIdlePose();
+  const idlePose = createIdlePose(toys.flutter);
   let stridePhase = 0;
   let walkBlend = 0;
   let eatingBlend = 0;
@@ -265,6 +265,10 @@ export function createCatModel() {
       arm.rotation.x += sleepBlend * (-1.3 - arm.rotation.x);
       arm.rotation.x -= gesture.stretch * 0.97 + (index === 0 ? gesture.groom * 1.78 : 0);
       arm.rotation.z += index === 0 ? gesture.groom * 0.39 : 0;
+      if (state.prop === 'catch' && index === 0) {
+        arm.rotation.x = -0.74;
+        arm.rotation.z = THREE.MathUtils.smoothstep(state.sceneTime ?? 0, 1, 1.4) * 1.1;
+      }
       const armX = side * (0.44 - walkBlend * 0.15 - restBlend * 0.13 - (typing ? 0.1 : 0));
       const armY = 0.89 - walkBlend * 0.27 - restBlend * 0.43 + Math.max(0, stride * side) * 0.08 - carried * 0.09 - (typing ? 0.11 : 0);
       arm.position.set(armX + sleepBlend * ((index === 0 ? 0.2 : 0.65) - armX), armY + sleepBlend * (0.22 - armY), 0.23 + walkBlend * 0.25 + sleepBlend * 0.17);
@@ -299,6 +303,8 @@ export function createCatModel() {
     ball.visible = playing;
     ball.position.x = motion ? Math.sin(time * 3) * 0.8 : 0.8;
     ball.position.y = 0.17 + (motion ? Math.abs(Math.sin(time * 5)) * 0.22 : 0);
+    ball.position.z = 0.78;
+    toys.poseStory(state);
     hearts.visible = happy && !sleeping;
     hearts.position.y = motion ? Math.sin(time * 2.5) * 0.045 : 0;
     sleep.visible = sleeping;

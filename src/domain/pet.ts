@@ -232,8 +232,8 @@ export function setSleeping(pet: PetState, asleep: boolean, now: number): PetSta
 }
 
 export function idleActivity(pet: PetState, now: number, moving: boolean, random: number): PetState | null {
-  if (pet.atHome || moving || pet.reactionUntil > now || pet.hunger >= HUNGER_COMMENT_THRESHOLD
-    || pet.energy <= 20 || (pet.mood !== 'idle' && pet.mood !== 'walking')) return null;
+  if (pet.atHome || moving || pet.reactionUntil > now
+    || pet.energy <= 20 || (pet.mood !== 'idle' && pet.mood !== 'walking' && pet.mood !== 'hungry')) return null;
   return { ...pet, mood: random < 0.4 ? 'yawning' : 'relaxing', reactionUntil: now + (random < 0.4 ? 4500 : 12_000) };
 }
 

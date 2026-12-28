@@ -60,7 +60,7 @@ export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
     return { points, skin, paw, side, front, offset: [0, 0.5, 0.75, 0.25][index]! };
   });
   kit.setAppearance(DEFAULT_SETTINGS);
-  const idlePose = createIdlePose();
+  const idlePose = createIdlePose(kit.flutter);
   let cycle = 0;
   function pose(state: CharacterPose, elapsed: number, delta = 1 / 30): void {
     const frame = kit.update(state, elapsed, delta);
@@ -120,16 +120,17 @@ export function createQuadrupedModel(species: 'dog' | 'panda'): PetModel {
       const z = (leg.front ? 0.45 : -0.35 - walk * 0.18) + forward + (frame.typing && leg.front ? 0.36 : 0)
         + (frame.flight && leg.front ? 0.24 : 0) + sleep * (leg.front ? 0.01 : 0.18)
         + (leg.front ? gesture.stretch * 0.48 + gesture.dangle * 0.14 + kick * 0.15 + groom * 0.39 : 0);
-      leg.paw.position.set(x, y, z);
+      const hug = panda && leg.front && state.prop === 'catch' ? THREE.MathUtils.smoothstep(state.sceneTime ?? 0, 0, 1) : 0;
+      leg.paw.position.set(x - leg.side * hug * 0.21, y + hug * 0.33, z + hug * 0.38);
       const hipY = 0.75 - sleep * 0.35 + bob - compression * 0.08 + leg.side * body.rotation.z * 0.34;
       const hipZ = leg.front ? 0.32 + walk * 0.1 : -0.35 - walk * 0.18;
-      const joint = legJoint(hipY, hipZ, y, z, leg.front ? 1 : -1);
+      const joint = legJoint(hipY, hipZ, leg.paw.position.y, leg.paw.position.z, leg.front ? 1 : -1);
       leg.points[0]!.set(leg.side * 0.22 - sleep * 0.16, 0.98 - sleep * 0.52, leg.front ? 0.22 : -0.3);
       const shoulder = leg.side * (panda ? 0.5 : 0.34) + sway;
       leg.points[1]!.set(shoulder * 0.9, hipY + 0.1, hipZ * 0.86);
       leg.points[2]!.set(shoulder, hipY, hipZ);
       const elbow = leg.front && !reach ? THREE.MathUtils.lerp(0.47, joint.z, Math.max(walk, sleep, gesture.stretch, groom)) : joint.z;
-      leg.points[3]!.set((x + shoulder) / 2, joint.y, elbow);
+      leg.points[3]!.set((leg.paw.position.x + shoulder) / 2, joint.y, elbow);
       leg.points[4]!.lerpVectors(leg.points[3]!, leg.paw.position, 0.58).z -= (leg.front ? 0.025 : 0.11) * weight;
       leg.points[5]!.copy(leg.paw.position).y += 0.035;
       leg.skin.update();

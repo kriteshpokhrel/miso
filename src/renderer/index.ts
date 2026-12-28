@@ -414,7 +414,11 @@ function receive(next: Snapshot): void {
     renderFocus(next);
     showText('battery-note', next.onBattery && next.settings.batterySaver
       ? 'On battery now. Drawing fewer frames.' : 'Draw fewer frames when running on battery.');
-    const activity = next.activity ? { stretch: 'stretching', groom: 'grooming', peek: 'peeking', dangle: 'dangling' }[next.activity]
+    const activity = next.activity ? { stretch: 'stretching', groom: 'grooming', peek: 'peeking', dangle: 'dangling',
+      watch: 'watching a butterfly', sneeze: 'sneezing', story: { cat: 'practicing a pounce', dog: 'offering a toy',
+        panda: 'balancing bamboo', octopus: 'catching a bubble' }[next.pet.species], nest: 'finding a nap spot',
+      invite: 'inviting you to play', welcome: 'back with a friend', retrieve: 'bringing the ball back',
+      catch: 'playing with the ball', intercept: 'letting a buddy catch the ball' }[next.activity]
       : next.pet.mood === 'idle' ? 'keeping you company'
       : next.pet.mood === 'purring' ? getSpecies(next.pet.species).affectionLabel : next.pet.mood;
     showText('presence-text', next.pet.atHome ? `${savedName(next)} is resting at home. Needs and comments are paused.` : `${savedName(next)} is ${activity}.`);

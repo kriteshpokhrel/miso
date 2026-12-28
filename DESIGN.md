@@ -41,7 +41,13 @@ Nearby cursor attention composes with the mood, rather than replacing it: smooth
 
 A stationary tap pets, or wakes a sleeping pet. Right-click, Enter, Space, Shift+F10, Menu or assistive activation opens the Care Wheel. Sleep/Wake, Feed, Play, Pet and More keep their places left to right, even below the pet. More replaces them with Stay/Roam, Follow, Home, Settings and Back. The illustrated food and toy change with species. Arrows wrap within a page; Home/End jump to the ends. Escape requests pet focus; Tab, outside input and blur dismiss without reclaiming focus. Labels appear on hover or keyboard focus, or always after saving the preference. Follow always shows its on/off state. Both pages use equal center-to-center distances along the arc; Tiny tightens the arc without shrinking the targets.
 
-Shift-drag from an awake, roaming pet and release toward the destination to toss a ball on the current display. The pet chases it to the floor and plays on catching it. A cancelled gesture, opening care or going Home stops play. Idle moments include a long stretch, paw grooming, and, when perched, looking down and swinging feet. Walking uses tapered ankles, folded rear hocks, toe roll during swing and a flat contact phase. The octopus reaches and lifts its arms out of phase.
+Shift-drag from an awake, roaming pet to hold a striped ball under the pointer. Release gently to drop it or flick sideways and upward for distance and height. The pet watches, chases and plays after two diminishing bounces. Cancellation, loss of focus while aiming, opening care or going Home removes the ball.
+
+Idle moments include following a butterfly, a little sneeze, stretching, grooming and, when perched, looking down and swinging feet. Hunger still allows short gestures without hiding the need. The last three scene choices are skipped. The cat watches, pounces and washes a paw; the dog offers a toy and curls up beside it; the panda balances and drops bamboo; the octopus peers through a bubble before it pops. A playful pet offers a game, a sleepy one looks for a nap spot, an independent one favors grooming and an affectionate one leans toward the pointer. These poses never put the simulation to sleep or require a response.
+
+After fetch, the cat pins and bats the toy, the dog carries it back to the throw position, the panda hugs it and the octopus passes it between arms. A buddy can intercept instead. The ball reappears on the cottage step on later trips Home. A returning awake, idle pair gets a peek from behind the main pet.
+
+Walking uses tapered ankles, folded rear hocks, toe roll during swing and a flat contact phase. The octopus reaches and lifts its arms out of phase.
 
 The pastel buttons settle in 220ms. Travel and ordinary drawing pause; pointing or focusing briefly directs the pet's eyes, with a sniff, forward lean, tilt or yawn. No preview changes needs or starts an action. Still and system reduced motion skip these animations. An interrupted hop resumes on close.
 
@@ -59,7 +65,7 @@ Use plain action labels. **Activity level** offers Still/Gentle/Lively. **Stay i
 
 **My pet** remembers one name per species. Personality is shared: Playful explores more often, Sleepy rests more, Independent skips hungry cursor following, and Affectionate sometimes purrs unprompted. Balanced is the default. Hat, scarf, glasses and backpack layer independently. Seasonal touches use local calendar months for a snowflake, blossom, sun or leaf pin, matching colors and cottage decorations. Extras start off.
 
-**Bring a buddy** reveals a species picker. Automatic preserves the original cat/dog and panda/octopus pairs. An explicit choice stays selected when the main pet changes, including same-species pairs. Pets share care, travel and Home. They look toward each other, bow and take turns leading a hop that the other answers. Care and reduced motion stop these greetings.
+**Bring a buddy** reveals a species picker. Automatic preserves the original cat/dog and panda/octopus pairs. An explicit choice stays selected when the main pet changes, including same-species pairs. Pets share care, travel and Home. They bow, answer each other's hops and occasionally bat one toy back and forth. A buddy can independently nap, groom, stretch, perform a species scene or offer a game. An idle partner can settle beside a napper or reach toward the offered toy. Play also starts a rally while stationary. Care, Focus and reduced motion stop autonomous greetings and rallies.
 
 **General** starts or ends a quiet 25- or 50-minute focus session without saving any draft. The awake pet works at its laptop between interactions. Battery saver is on by default and limits animation to 15 fps on battery, versus 30 fps otherwise.
 

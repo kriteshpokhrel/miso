@@ -10,6 +10,74 @@ const idle: CharacterPose = { mood: 'idle', moving: false, speaking: false, redu
   attention: { x: 0, y: 0, nearby: false } };
 const companions = ['dog', 'panda', 'octopus'] as const;
 
+test('species scenes progress, yield to care, and leave no props behind in Still', () => {
+  for (const species of ['cat', ...companions] as const) {
+    const model = createPetModel(species);
+    try {
+      const story = { ...idle, activity: 'story' as const };
+      const prop = find(model.root, species === 'cat' ? 'butterfly' : species === 'dog' ? 'ball' : 'story-toy');
+      model.pose(story, 0);
+      model.pose(story, 1);
+      assert.equal(prop.visible, true);
+      model.pose(story, 6.5);
+      if (species === 'cat') assert.equal(prop.visible, false);
+      if (species === 'dog') assert.equal(find(model.root, 'sleep').visible, true);
+      model.pose({ ...story, mood: 'eating' }, 6.6);
+      assert.equal(prop.visible, false);
+      assert.ok(model.diagnostics().foodVisible);
+      model.pose({ ...story, reducedMotion: true }, 7);
+      assert.equal(prop.visible, false);
+      const home = { ...idle, motion: { state: 'home-entering' as const, speed: 0, direction: 1 as const, progress: 0.4 } };
+      model.pose(home, 8);
+      assert.equal(find(model.root, 'porch-ball').visible, false);
+      model.pose({ ...home, keepsBall: true }, 9);
+      assert.equal(find(model.root, 'porch-ball').visible, true);
+    } finally { model.dispose(); }
+  }
+});
+
+test('fetch ends with a bat, delivery, hug or tentacle pass', () => {
+  for (const species of ['cat', ...companions] as const) {
+    const model = createPetModel(species);
+    try {
+      const ball = find(model.root, 'ball');
+      const caught = { ...idle, activity: 'catch' as const };
+      if (species === 'dog') {
+        model.pose({ ...idle, moving: true, activity: 'retrieve' }, 0);
+        assert.ok(ball.visible && ball.position.y > 1);
+      }
+      model.pose(caught, 1);
+      model.pose(caught, 1.4);
+      const first = ball.position.clone();
+      if (species === 'octopus') {
+        model.pose(caught, 2.2);
+        assert.ok(first.x > 0 && ball.position.x < 0);
+      }
+      model.pose(caught, 2.8);
+      assert.ok(ball.visible);
+      if (species === 'cat') assert.ok(ball.position.x > first.x + 1);
+      if (species === 'dog') assert.ok(ball.position.y < 0.25);
+      if (species === 'panda') assert.ok(ball.position.y > first.y);
+      model.pose(idle, 3);
+      assert.equal(ball.visible, false);
+    } finally { model.dispose(); }
+  }
+});
+
+test('affectionate pets lean toward the pointer without changing Still or Focus', () => {
+  const model = createPetModel('cat');
+  try {
+    const looking = { ...idle, personality: 'affectionate' as const, attention: { x: 1, y: 0, nearby: true } };
+    const head = find(model.root, 'head');
+    model.pose(looking, 1);
+    assert.ok(head.position.x > 0.1);
+    model.pose({ ...looking, quiet: true }, 2);
+    assert.equal(head.position.x, 0);
+    model.pose({ ...looking, reducedMotion: true }, 3);
+    assert.equal(head.position.x, 0);
+  } finally { model.dispose(); }
+});
+
 test('dog and panda stance feet cancel travel in either direction, then settle flat', () => {
   for (const species of ['dog', 'panda'] as const) for (const direction of [-1, 1] as const) {
     const model = createPetModel(species);
@@ -25,6 +93,25 @@ test('dog and panda stance feet cancel travel in either direction, then settle f
       assert.ok(Math.abs(planted[1]! - planted[0]!) < 0.00001);
       model.pose({ ...idle, reducedMotion: true }, 4);
       assert.equal(Math.abs(paw.rotation.x), 0);
+    } finally { model.dispose(); }
+  }
+});
+
+test('a butterfly crosses each pet and leaves immediately on interruption or Still', () => {
+  for (const species of ['cat', ...companions] as const) {
+    const model = createPetModel(species);
+    const watch = { ...idle, activity: 'watch' as const };
+    try {
+      const butterfly = find(model.root, 'butterfly');
+      model.pose(watch, 10);
+      model.pose(watch, 11);
+      assert.ok(butterfly.visible && butterfly.position.x > 1);
+      model.pose(watch, 13);
+      assert.ok(butterfly.position.x < -1);
+      model.pose({ ...watch, reducedMotion: true }, 13.1);
+      assert.equal(butterfly.visible, false);
+      model.pose({ ...watch, mood: 'eating' }, 14);
+      assert.equal(butterfly.visible, false);
     } finally { model.dispose(); }
   }
 });

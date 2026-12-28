@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { PetMotion } from '../shared/contracts.js';
 import type { SpeciesId } from '../shared/species.js';
 import type { AttachMesh } from './pet-sculpt.js';
+import type { CharacterPose } from './pet-model.js';
 
 type Point = [number, number, number];
 
@@ -78,7 +79,82 @@ export function createToys(root: THREE.Group, character: THREE.Group, species: S
     stripe.position.set(0.36 * side, 0, 0.14 * side);
   }
 
+  const butterfly = group(root, 'butterfly', [0, 0, 0]);
+  butterfly.visible = false;
+  bead(butterfly, plum, [0, 0, 0], [0.028, 0.095, 0.029]);
+  const wings = [-1, 1].map(side => {
+    const wing = group(butterfly, 'wing', [0, 0, 0]);
+    bead(wing, honey, [side * 0.093, 0.058, 0], [0.096, 0.114, 0.027]).rotation.z = -side * 0.62;
+    bead(wing, rose, [side * 0.073, -0.056, 0], [0.068, 0.065, 0.025]);
+    bead(wing, cream, [side * 0.12, 0.09, 0.024], [0.032, 0.032, 0.012]);
+    return wing;
+  });
+  function flutter(t: number, strength: number) {
+    butterfly.visible = strength > 0;
+    if (!butterfly.visible) return;
+    butterfly.scale.setScalar(strength);
+    butterfly.position.set(Math.sin(t * 1.55) * 1.18, 2.46 + Math.cos(t * 3) * 0.24, 1.14);
+    butterfly.rotation.z = -0.35 * Math.cos(t * 1.55);
+    wings[0]!.rotation.y = 0.52 + 0.49 * Math.sin(t * 18);
+    wings[1]!.rotation.y = -wings[0]!.rotation.y;
+  }
+
   const house = group(root, 'home', [1.65, 0, 0]);
+  const keepsake = ball.clone();
+  keepsake.name = 'porch-ball';
+  keepsake.position.set(-0.72, 0.26, 0.85);
+  keepsake.visible = false;
+  house.add(keepsake);
+  const special = group(character, 'story-toy', [0, 1, 0]);
+  special.visible = false;
+  if (species === 'panda') {
+    box(special, teal, [0, 0, 0], [1.14, 0.105, 0.1], 0.045);
+    for (const x of [-0.42, 0, 0.42]) box(special, mint, [x, 0, 0], [0.048, 0.126, 0.12], 0.022);
+    bead(special, mint, [0.46, 0.12, 0], [0.18, 0.064, 0.045]).rotation.z = 0.64;
+  } else if (species === 'octopus') {
+    const glass = paint('#8ddde6', 0.18);
+    glass.transparent = true;
+    glass.opacity = 0.28;
+    glass.depthWrite = false;
+    bead(special, glass, [0, 0, 0], [0.38, 0.38, 0.38]);
+    mesh(new THREE.TorusGeometry(0.37, 0.018, 6, 32), mint, special);
+    bead(special, cream, [-0.16, 0.21, 0.28], [0.083, 0.035, 0.02]).rotation.z = 0.48;
+  }
+
+  function poseStory(state: CharacterPose) {
+    keepsake.visible = !!state.keepsBall && house.visible;
+    const t = state.sceneTime ?? 0;
+    const smooth = THREE.MathUtils.smoothstep;
+    special.visible = state.prop === 'bamboo' || state.prop === 'bubble';
+    if (state.prop === 'bamboo') {
+      const drop = smooth(t, 5.2, 6.1);
+      special.scale.setScalar(smooth(t, 0, 0.45) * (1 - smooth(t, 7.5, 8.3)));
+      special.position.set(0.1 * Math.sin(t * 3) + drop * 0.54, 1.39 - drop * 1.26, 1.02);
+      special.rotation.z = 0.18 * Math.sin(t * 3) * (1 - drop) + Math.sin(drop * Math.PI);
+    } else if (state.prop === 'bubble') {
+      const caught = smooth(t, 1.8, 3.8);
+      special.scale.setScalar(smooth(t, 0, 1.2) * (1 - smooth(t, 6, 6.3)));
+      special.position.set((1 - caught) * Math.cos(t * 1.4) + caught * 0.34, 2.2 - caught * 0.78 + Math.sin(t * 3) * 0.07, 1.2);
+    } else if (state.prop) {
+      ball.visible = true;
+      if (state.prop === 'offer') {
+        const lift = smooth(t, 0.8, 2.1) - smooth(t, 4.6, 5.5);
+        ball.position.set(-0.66 * (1 - lift), 0.18 + lift * (species === 'dog' ? 1.08 : 0.81), 1.05);
+      } else if (state.prop === 'retrieve' || species === 'dog') {
+        const drop = state.prop === 'retrieve' ? 0 : smooth(t, 0.65, 1.45);
+        const height = state.prop === 'retrieve' ? 1.12 : 1.23;
+        ball.position.set(0, height + (0.19 - height) * drop + 0.025 * Math.sin(t * 10), 1.13 + drop * 0.14);
+      } else if (species === 'cat') {
+        const bat = smooth(t, 1.1, 1.6);
+        ball.position.set(-0.39 + 1.36 * bat, 0.18 + 0.28 * Math.sin(bat * Math.PI), 0.91);
+      } else if (species === 'octopus') {
+        ball.position.set(0.44 * Math.sin(t * 4), 0.55 + 0.26 * Math.abs(Math.cos(t * 4)), 1.18);
+      } else {
+        ball.position.set(0.16 * Math.sin(t * 3), 0.21 + smooth(t, 0, 1) * 0.46, 0.89);
+      }
+      ball.rotation.z = -ball.position.x * 4;
+    }
+  }
   const arch = (radius: number, spring: number) => {
     const shape = new THREE.Shape();
     shape.moveTo(-radius, 0);
@@ -138,5 +214,5 @@ export function createToys(root: THREE.Group, character: THREE.Group, species: S
     goodbye.position.set(-1.08 - p * 0.63, 1.98 + p * 0.7, 0.6);
     goodbye.scale.setScalar(1 - smooth(p, 0.32, 0.85));
   }
-  return { laptop, bowl, ball, house, doorColor: lilac.color, poseHome };
+  return { laptop, bowl, ball, house, doorColor: lilac.color, poseHome, flutter, poseStory };
 }

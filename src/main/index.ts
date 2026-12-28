@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, systemPreferences, Tray } from 'electron';
-import { ballFlight, chooseActivity, focusDeadline, temperaments } from '../domain/activities.js';
+import { BALL_RADIUS, ballFlight, nextScene, focusDeadline, temperaments, type IdleChoice } from '../domain/activities.js';
 import type { IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +61,9 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let foregroundFailureReported = false;
 let modelStateReady = false;
 let nextMimicAt = Date.now() + 90_000;
-let nextIdleAt = Date.now() + 25_000;
+let nextIdleAt = Date.now() + 12_000;
+const recentScenes: IdleChoice[] = [];
+let returnX = 0;
 let overlayMoving = false;
 let dragging = false;
 let careMenuOpen = false;
@@ -104,7 +106,33 @@ let activityUntil = 0;
 let perched = false;
 let passingThrough = false;
 let aiming = false;
-let fetchGame: { ball: BrowserWindow; start: number; from: { x: number; y: number }; target: number } | null = null;
+let fetchGame: { ball: BrowserWindow; start: number; from: Electron.Point; target: number; lift: number;
+  current: Electron.Point; sampledAt: number; flick: Electron.Point; ready: boolean } | null = null;
+
+function placeBall(game: NonNullable<typeof fetchGame>, point: Electron.Point): void {
+  game.current = { x: point.x, y: point.y };
+  game.ball.setBounds({ x: Math.round(point.x - BALL_RADIUS), y: Math.round(point.y - BALL_RADIUS),
+    width: BALL_RADIUS * 2, height: BALL_RADIUS * 2 });
+}
+
+function aimBall(now: number): void {
+  if (!fetchGame || !overlay) return;
+  const game = fetchGame;
+  const area = screen.getDisplayMatching(overlay.getBounds()).workArea;
+  const cursor = screen.getCursorScreenPoint();
+  const point = {
+    x: Math.max(area.x + BALL_RADIUS, Math.min(area.x + area.width - BALL_RADIUS, cursor.x)),
+    y: Math.max(area.y + BALL_RADIUS, Math.min(area.y + area.height - BALL_RADIUS - 12 * settings.petSize, cursor.y)),
+  };
+  const elapsed = now - game.sampledAt;
+  if (elapsed > 0) {
+    const velocity = (distance: number) => Math.max(-260, Math.min(260, distance * 155 / elapsed));
+    game.flick.x = game.flick.x * 0.55 + velocity(point.x - game.current.x) * 0.45;
+    game.flick.y = game.flick.y * 0.55 + velocity(point.y - game.current.y) * 0.45;
+    game.sampledAt = now;
+  }
+  placeBall(game, point);
+}
 
 function stopFetch(): void {
   aiming = false;
@@ -112,20 +140,27 @@ function stopFetch(): void {
   fetchGame = null;
 }
 
-function launchBall(target: number) {
+function launchBall() {
   if (!overlay || still() || settings.stayPut || focusUntil || pet.atHome || pet.mood === 'sleeping') return;
+  returnX = position.x;
   stopFetch();
   const bounds = overlay.getBounds();
   const ball = new BrowserWindow({
-    width: 32, height: 32, frame: false, transparent: true, hasShadow: false, show: false, focusable: false,
+    width: BALL_RADIUS * 2, height: BALL_RADIUS * 2, frame: false, transparent: true, hasShadow: false, show: false, focusable: false,
     resizable: false, alwaysOnTop: true, skipTaskbar: true, parent: overlay,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'miso-fetch' },
   });
   secureWindow(ball);
   ball.setIgnoreMouseEvents(true);
-  fetchGame = { ball, target, start: Date.now(), from: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.width * 0.72 } };
+  const from = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.width * 0.72 };
+  fetchGame = { ball, target: from.x, start: Date.now(), from, current: from, sampledAt: Date.now(),
+    flick: { x: 0, y: 0 }, lift: 0, ready: false };
+  placeBall(fetchGame, from);
   void ball.loadFile(path.join(directory, '../renderer/fetch.html')).then(() => {
-    if (fetchGame?.ball === ball) ball.showInactive();
+    if (fetchGame?.ball !== ball) return;
+    fetchGame.ready = true;
+    fetchGame.start = Date.now();
+    ball.showInactive();
   }).catch((error: unknown) => {
     if (fetchGame?.ball !== ball) return;
     stopFetch();
@@ -146,7 +181,8 @@ function snapshot(): Snapshot {
   const working = focusUntil > Date.now() && !pet.atHome && !careMenuOpen && !dragging
     && pet.mood !== 'sleeping' && pet.reactionUntil <= Date.now();
   return {
-    pet: working ? { ...pet, mood: 'mimicking' } : pet, settings, model: ai.getStatus(), modelInfo: MODEL_INFO, comment, error: lastError,
+    pet: working ? { ...pet, mood: 'mimicking' } : fetchGame && pet.mood !== 'sleeping' ? { ...pet, mood: 'idle' } : pet,
+    settings, model: ai.getStatus(), modelInfo: MODEL_INFO, comment, error: lastError,
     focusUntil, onBattery, activity, appCommentsUnavailable: foregroundFailureReported,
     platform: process.platform, packaged: app.isPackaged, moving: overlayMoving, attention,
     motion, systemReducedMotion, windowFollowing, careMenuOpen, careBelow, careKeyboard, speechBelow, speechAnchor,
@@ -284,7 +320,7 @@ function createOverlay(): void {
     careMenuOpen = false;
     overlay?.webContents.setZoomFactor(settings.petSize);
   });
-  overlay.on('blur', () => { aiming = false; finishDrag(); });
+  overlay.on('blur', () => { if (aiming) stopFetch(); finishDrag(); });
   overlay.on('hide', updatePetUi);
   overlay.on('close', (event) => {
     if (!quitting) {
@@ -355,7 +391,13 @@ function restore(): void {
   irritationStarted = 0;
   motion = { ...IDLE_MOTION };
   geometryFailed = false;
+  const welcome = pet.atHome && settings.buddy && !still() && !focusUntil;
   pet = setHome(pet, false, Date.now());
+  if (welcome && pet.mood === 'idle') {
+    activity = 'welcome';
+    activityUntil = Date.now() + 2800;
+    nextIdleAt = activityUntil + 12_000;
+  }
   positionAtBottom();
   overlay?.showInactive();
   clearDialogue();
@@ -512,6 +554,7 @@ function registerIpc(): void {
     }
     const oldSize = settings.petSize;
     if (settings.petSpecies !== next.petSpecies) {
+      recentScenes.length = 0;
       pet = setHome(createPet(Date.now(), next.petSpecies), pet.atHome, Date.now());
       irritationStarted = 0;
       comment = null;
@@ -581,7 +624,7 @@ function registerIpc(): void {
   handle('miso:drag', dragPet, 'overlay');
   handle('miso:drag-end', value => {
     if (value !== undefined && typeof value !== 'boolean') throw new Error('Invalid drag cancellation.');
-    if (value) aiming = false;
+    if (value && aiming) stopFetch();
     finishDrag();
   }, 'overlay');
 }
@@ -635,7 +678,11 @@ function startDrag(throwBall = false): void {
       throw new Error('To play fetch, wake your pet, choose Roam and end focus. Motion must be on.');
     }
     clearDialogue();
+    const game = launchBall();
+    if (!game) return;
     aiming = true;
+    aimBall(Date.now());
+    game.flick = { x: 0, y: 0 };
     displayTransfer = null;
     walkUntil = 0;
     position.vx = 0;
@@ -686,8 +733,14 @@ function recordDrag(dx: number, dy: number, now: number): void {
 
 function finishDrag(): void {
   if (aiming) {
+    aimBall(Date.now());
     aiming = false;
-    launchBall(screen.getCursorScreenPoint().x);
+    if (fetchGame) {
+      fetchGame.from = fetchGame.current;
+      fetchGame.target = fetchGame.from.x + fetchGame.flick.x;
+      fetchGame.lift = -fetchGame.flick.y;
+      fetchGame.start = Date.now();
+    }
     return;
   }
   if (!dragging) return;
@@ -774,9 +827,10 @@ function moveOverlay(now: number): void {
   overlayMoving = false;
   if (!overlay || overlay.isDestroyed() || (!overlay.isVisible() && !homeTravel)) return;
   if (still() || settings.stayPut || pet.mood === 'sleeping' || fetchGame && now - fetchGame.start > 30_000) stopFetch();
-  if (aiming || focusUntil && !homeTravel && !dragging && !hop && !releaseLanding) {
+  if (aiming) aimBall(now);
+  if (aiming || fetchGame && !fetchGame.ready || focusUntil && !homeTravel && !dragging && !hop && !releaseLanding) {
     motion = { ...IDLE_MOTION, direction: motion.direction, topInset: petTop };
-    windowFollowing = aiming ? 'Release to throw' : 'Follow paused during focus';
+    windowFollowing = aiming ? 'Release to throw' : fetchGame ? 'Getting the ball' : 'Follow paused during focus';
     return;
   }
   if (dragging) { motion = { ...motion, state: 'dragging', speed: 0 }; return; }
@@ -792,7 +846,7 @@ function moveOverlay(now: number): void {
   const size = Math.round(WINDOW_SIZE * settings.petSize);
   const currentDisplay = screen.getDisplayMatching(bounds);
   const area = currentDisplay.workArea;
-  const targetDisplay = geometry && settings.followWindow && !homeTravel && !fetchGame ? screen.getDisplayMatching(geometry.bounds) : currentDisplay;
+  const targetDisplay = geometry && settings.followWindow && !homeTravel && !fetchGame && activity !== 'retrieve' ? screen.getDisplayMatching(geometry.bounds) : currentDisplay;
   const crossing = targetDisplay.id !== currentDisplay.id && !homeTravel;
   if (!settings.followWindow || !geometry || settings.stayPut) displayTransfer = null;
   const floor = walkingSurface(area, size, null, false);
@@ -807,11 +861,12 @@ function moveOverlay(now: number): void {
       min: Math.min(area.x, next.workArea.x), max: Math.max(area.x + area.width, next.workArea.x + next.workArea.width) - size };
     else blockedTransfer = true;
   }
+  const returning = activity === 'retrieve' && !still() && pet.mood !== 'sleeping';
   const surface = displayTransfer ? { ...floor, ...displayTransfer }
-    : crossing || releaseLanding || fetchGame || now < followAfter ? floor
+    : crossing || releaseLanding || fetchGame || returning || now < followAfter ? floor
       : walkingSurface(area, size, homeTravel ? null : geometry, settings.followWindow && !homeTravel, pet.species === 'octopus');
-  const flight = fetchGame && ballFlight(fetchGame.from, fetchGame.target, area, size, now - fetchGame.start);
-  if (fetchGame && flight) fetchGame.ball.setBounds({ x: Math.round(flight.x - 16), y: Math.round(flight.y - 16), width: 32, height: 32 });
+  const flight = fetchGame && ballFlight(fetchGame.from, fetchGame.target, area, size, now - fetchGame.start, fetchGame.lift);
+  if (fetchGame && flight) placeBall(fetchGame, flight);
   windowFollowing = !settings.followWindow ? 'Follow off: turn on and save to perch.' : settings.stayPut ? 'Follow paused: choose Roam in More.'
     : still() ? 'Follow paused by Still or system reduced motion.'
     : geometryFailed ? 'Using the desktop. Window lookup failed; retrying every 30 seconds.' : surface.perched ? 'Following the active window'
@@ -860,6 +915,7 @@ function moveOverlay(now: number): void {
     const homeTarget = Math.max(surface.min, surface.max - 200 * settings.petSize);
     if (homeTravel) target = homeTarget;
     else if (flight) target = flight.destination;
+    else if (returning) target = returnX;
     else if (activity && now < activityUntil) target = position.x;
     else if (!pet.atHome && !['sleeping', 'irritated', 'mimicking', 'playing', 'purring', 'eating', 'relaxing', 'yawning'].includes(pet.mood)) {
       if (displayTransfer) target = displayTransfer.x;
@@ -876,12 +932,25 @@ function moveOverlay(now: number): void {
       }
     }
     target = Math.max(surface.min, Math.min(surface.max, target));
-    position = walkToward(position, target, dt, (homeTravel ? 260 : flight ? 158 : profile.speed) * settings.petSize,
-      (homeTravel ? 800 : flight ? 440 : profile.acceleration) * settings.petSize);
-    if (fetchGame && flight && now - fetchGame.start >= 950 && Math.abs(position.x - target) < 1) {
+    const chaseSpeed = flight || returning ? Math.min(360, 155 + Math.abs(target - position.x) * 0.38) * Math.sqrt(settings.petSize) : 0;
+    position = walkToward(position, target, dt, chaseSpeed || (homeTravel ? 260 : profile.speed) * settings.petSize,
+      flight || returning ? 800 : (homeTravel ? 800 : profile.acceleration) * settings.petSize);
+    if (fetchGame && flight?.landed && Math.abs(position.x - target) < 1) {
       stopFetch();
-      pet = care(pet, 'play', now);
-      followAfter = pet.reactionUntil;
+      pet = { ...care(pet, 'play', now), keepsBall: true };
+      const intercepted = settings.buddy && Math.random() < 0.3;
+      activity = intercepted ? 'intercept' : pet.species === 'dog' && Math.abs(position.x - returnX) > 6 ? 'retrieve' : 'catch';
+      activityUntil = now + (activity === 'retrieve' ? 30_000 : 3800);
+      pet.reactionUntil = now + 3800;
+      nextIdleAt = now + 15_000;
+      followAfter = now + 3800;
+      moveAt = followAfter + 1500;
+      broadcast();
+    } else if (returning && Math.abs(position.x - target) < 1) {
+      activity = 'catch';
+      activityUntil = now + 3200;
+      nextIdleAt = now + 15_000;
+      followAfter = activityUntil;
       moveAt = followAfter + 1500;
       broadcast();
     }
@@ -943,20 +1012,25 @@ function step(): void {
   pet = tick(pet, now);
   if (overlayMoving && pet.mood === 'idle') pet.mood = 'walking';
   if (now > commentUntil) comment = null;
-  if (now >= activityUntil || still() || pet.mood !== 'idle' || overlayMoving) activity = null;
+  const fetching = activity === 'retrieve' || activity === 'catch' || activity === 'intercept';
+  if (now >= activityUntil || still() || pet.mood === 'sleeping'
+    || (!fetching && ((pet.mood !== 'idle' && pet.mood !== 'hungry') || overlayMoving))) activity = null;
   if (!focusUntil && !aiming && !fetchGame && !pet.atHome && !careMenuOpen && pet.mood !== 'sleeping') {
-    if (now >= nextIdleAt && !still() && !dragging) {
+    if (!activity && now >= nextIdleAt && !still() && !dragging) {
       const rest = idleActivity(pet, now, overlayMoving || Boolean(hop), Math.random());
       if (rest) {
-        const choice = chooseActivity(settings.personality, perched && settings.followWindow && !settings.stayPut, Math.random());
+        const choice = nextScene(settings.personality, perched && settings.followWindow && !settings.stayPut,
+          pet.mood === 'hungry', recentScenes, Math.random());
+        recentScenes.push(choice);
+        if (recentScenes.length > 3) recentScenes.shift();
         if (choice === 'rest') pet = rest;
         else if (choice === 'purr' || choice === 'play') {
           pet = { ...pet, mood: choice === 'purr' ? 'purring' : 'playing', reactionUntil: now + 4200 };
         } else {
           activity = choice;
-          activityUntil = now + 5000;
+          activityUntil = now + (choice === 'story' || choice === 'nest' || choice === 'invite' ? 8500 : 5000);
         }
-        nextIdleAt = now + (35_000 + Math.random() * 40_000) * temperaments[settings.personality].idle;
+        nextIdleAt = now + (22_000 + Math.random() * 26_000) * temperaments[settings.personality].idle;
       }
     }
     const reminder = breakReminder(pet, settings.breakReminders, settings.commentFrequency, now);
@@ -982,7 +1056,11 @@ function step(): void {
 }
 
 function updateAttention(): void {
-  const next = overlay && overlay.isVisible() && !pet.atHome && pet.mood !== 'sleeping'
+  const next = fetchGame && overlay && !still() ? {
+    x: Math.tanh((fetchGame.current.x - position.x - 150 * settings.petSize) / (110 * settings.petSize)),
+    y: Math.tanh((fetchGame.current.y - position.y - (petTop + 90) * settings.petSize) / (110 * settings.petSize)),
+    nearby: true,
+  } : overlay && overlay.isVisible() && !pet.atHome && pet.mood !== 'sleeping'
     && !still() && !focusUntil && !dragging && !careMenuOpen
     ? cursorAttention(screen.getCursorScreenPoint(), overlay.getBounds())
     : { ...NEUTRAL_ATTENTION };
@@ -1117,6 +1195,10 @@ async function start(): Promise<void> {
         const current = (await window.capturePage()).toBitmap();
         if (careMenuOpen && pixels.equals(current)
           && !await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.carePreview`)) break;
+        if (retries && !careMenuOpen && !carePopup.isFocused()) {
+          await new Promise(resolve => setTimeout(resolve, CARE_TRANSITION_MS + 120));
+          return checkCarePopup(name, retries - 1);
+        }
         if (Date.now() >= settleDeadline) throw new Error('Miso did not settle after preview.');
         pixels = current;
       }
@@ -1219,6 +1301,7 @@ async function start(): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 120));
     await writeFile(path.join(imageDirectory, 'falling.png'), (await window.capturePage()).toPNG());
     const releaseX = smokeArea.x + 20;
+    walkUntil = 0;
     const localFloor = walkingSurface(smokeArea, WINDOW_SIZE, null, false).y;
     position = { x: releaseX, y: Math.max(smokeArea.y, localFloor - 250), vx: 0 };
     hop = null;
@@ -1665,14 +1748,42 @@ async function start(): Promise<void> {
       geometry = null;
       await window.webContents.executeJavaScript(`window.miso.startDrag(true).then(() => window.miso.endDrag(true))`);
       if (aiming || fetchGame) throw new Error('Cancelled throw started a chase.');
-      const game = launchBall(position.x + 200);
+      await window.webContents.executeJavaScript(`window.miso.startDrag(true)`);
+      window.emit('blur');
+      if (aiming || fetchGame) throw new Error('Blur left a ball on the desktop.');
+      await window.webContents.executeJavaScript(`window.miso.startDrag(true)`);
+      await new Promise(resolve => setTimeout(resolve, 650));
+      const held = () => fetchGame;
+      const game = held();
       if (!game) throw new Error('Throw did not start.');
-      moveOverlay(game.start + 300);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (!game.ball.isVisible()) throw new Error('Fetch ball did not render.');
+      if (!game.ball.isVisible() || !aiming) throw new Error('Fetch ball did not render while aiming.');
+      if (!await game.ball.webContents.executeJavaScript(`document.documentElement.scrollWidth === innerWidth &&
+        document.documentElement.scrollHeight === innerHeight && document.querySelector('svg').clientWidth === innerWidth`)) {
+        throw new Error('Fetch ball is clipped or has scrollbars.');
+      }
       await writeFile(path.join(imageDirectory, 'fetch.png'), (await game.ball.capturePage()).toPNG());
-      for (let tick = 1; tick <= 120 && fetchGame; tick++) moveOverlay(game.start + 300 + tick * 34);
-      if (fetchGame || snapshot().pet.mood !== 'playing') throw new Error('Fetch did not end with a catch.');
+      await window.webContents.executeJavaScript(`window.miso.endDrag()`);
+      if (aiming || game !== held()) throw new Error('Throw replaced the held ball.');
+      for (let tick = 1; tick <= 850 && held(); tick++) moveOverlay(game.start + tick * 34);
+      if (fetchGame || snapshot().pet.mood !== 'playing' || !pet.keepsBall) throw new Error('Fetch did not end with a catch.');
+      const caughtPet = pet;
+      pet = createPet(Date.now(), 'dog');
+      const dogStart = position.x;
+      const delivery = launchBall();
+      if (!delivery) throw new Error('Could not start dog retrieval.');
+      delivery.target = dogStart < smokeArea.x + smokeArea.width / 2 ? dogStart + 375 : dogStart - 225;
+      await new Promise(resolve => setTimeout(resolve, 650));
+      let carried = false;
+      for (let tick = 1; tick <= 850; tick++) {
+        moveOverlay(delivery.start + tick * 34);
+        if (snapshot().activity === 'retrieve') carried = true;
+        if (!held() && snapshot().activity === 'catch') break;
+      }
+      if (!carried || Math.abs(position.x - dogStart) > 1 || snapshot().activity !== 'catch') {
+        throw new Error('Dog did not carry the toy back to the throw origin.');
+      }
+      pet = caughtPet;
+      activity = null;
       followAfter = 0;
       lastMovement = 0;
       pet = { ...pet, mood: 'idle', reactionUntil: 0 };
@@ -1683,6 +1794,21 @@ async function start(): Promise<void> {
       await new Promise(resolve => setTimeout(resolve, 900));
       if (!await window.webContents.executeJavaScript(`document.getElementById('pet-canvas').dataset.buddy === 'panda'`)) throw new Error('Missing chosen buddy.');
       await writeFile(path.join(imageDirectory, 'buddies.png'), (await window.capturePage()).toPNG());
+      pet = { ...pet, mood: 'playing' };
+      broadcast();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      await writeFile(path.join(imageDirectory, 'buddy-play.png'), (await window.capturePage()).toPNG());
+      pet = { ...pet, mood: 'idle' };
+      activity = 'intercept';
+      broadcast();
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      await writeFile(path.join(imageDirectory, 'buddy-intercept.png'), (await window.capturePage()).toPNG());
+      activity = 'welcome';
+      broadcast();
+      await new Promise(resolve => setTimeout(resolve, 420));
+      await writeFile(path.join(imageDirectory, 'buddy-welcome.png'), (await window.capturePage()).toPNG());
+      activity = null;
+      broadcast();
       reopened.show();
       reopened.focus();
       await new Promise(resolve => setTimeout(resolve, 450));
@@ -1700,10 +1826,10 @@ async function start(): Promise<void> {
         document.getElementById('buddy-species').dispatchEvent(new Event('change'))`);
       await reopened.webContents.executeJavaScript(`window.miso.getSnapshot().then(({settings}) =>
         window.miso.updateSettings({...settings, buddy:false}))`);
-      for (const gesture of ['stretch', 'groom', 'peek', 'dangle'] as const) {
+      for (const gesture of ['stretch', 'groom', 'peek', 'dangle', 'watch', 'sneeze', 'story'] as const) {
         activity = gesture;
         broadcast();
-        await new Promise(resolve => setTimeout(resolve, gesture === 'stretch' ? 2300 : 900));
+        await new Promise(resolve => setTimeout(resolve, gesture === 'story' ? 3350 : gesture === 'stretch' || gesture === 'sneeze' ? 2300 : 900));
         await writeFile(path.join(imageDirectory, `${gesture}.png`), (await window.capturePage()).toPNG());
       }
       activity = null;
@@ -1789,6 +1915,14 @@ async function start(): Promise<void> {
           await window.webContents.executeJavaScript(`window.miso.care(${JSON.stringify(action)})`);
           if (pet.mood !== getSpecies(species).care[action].mood) throw new Error(`The ${species} ${action} reaction failed.`);
         }
+        pet = { ...pet, mood: 'idle', reactionUntil: 0 };
+        for (const scene of ['story', 'catch'] as const) {
+          activity = scene;
+          broadcast();
+          await new Promise(resolve => setTimeout(resolve, scene === 'story' ? 3600 : 850));
+          await writeFile(path.join(imageDirectory, `${species}-${scene}.png`), (await window.capturePage()).toPNG());
+        }
+        activity = null;
         for (const phase of ['idle', 'walking', 'sleeping', 'mimicking', 'eating', 'irritated', 'falling', 'home'] as const) {
           homeStage = phase === 'home';
           setPetBounds(position.x, position.y);

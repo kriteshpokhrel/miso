@@ -147,6 +147,7 @@ export function createCompanionKit(species: Exclude<SpeciesId, 'cat'>) {
     ball.rotation.z = Math.sin(time * 3) * -3;
     ball.visible = state.mood === 'playing' && !airborne;
     ball.position.set(Math.sin(time * 3) * 0.75, 0.16 + Math.abs(Math.sin(time * 4)) * 0.15, 0.8);
+    toys.poseStory(state);
     hearts.visible = state.mood === 'purring' && !airborne;
     hearts.position.y = Math.sin(time * 2) * 0.04;
     sleep.visible = sleeping;
@@ -169,5 +170,5 @@ export function createCompanionKit(species: Exclude<SpeciesId, 'cat'>) {
     for (const surface of materials) surface.dispose();
   }
   return { root, character, material, mesh, oval, line, face, fur, accent, ink, white, pink, mint, coat,
-    laptop, bowl, ball, hearts, sleep, house, update, setAppearance, diagnostics, dispose };
+    laptop, bowl, ball, hearts, sleep, house, flutter: toys.flutter, update, setAppearance, diagnostics, dispose };
 }

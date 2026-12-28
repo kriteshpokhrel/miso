@@ -141,6 +141,7 @@ export function validatePet(value: unknown): PetState {
   }
   if ((pet.hunger as number) > 100 || (pet.energy as number) > 100) throw new Error('Invalid saved needs.');
   if (pet.manualSleep !== undefined && typeof pet.manualSleep !== 'boolean') throw new Error('Invalid saved sleep preference.');
+  if (pet.keepsBall !== undefined && typeof pet.keepsBall !== 'boolean') throw new Error('Invalid saved toy preference.');
   const additions: Record<string, number> = {};
   for (const key of ['disturbance', 'lastDisturbedAt', 'activeTimeMs', 'lastBreakReminderAt']) {
     const number = pet[key] === undefined ? 0 : pet[key];
@@ -150,6 +151,7 @@ export function validatePet(value: unknown): PetState {
   }
   return {
     species: pet.species,
+    ...(pet.keepsBall && { keepsBall: true }),
     atHome: pet.atHome,
     manualSleep: pet.manualSleep === true,
     mood: pet.mood as PetState['mood'],

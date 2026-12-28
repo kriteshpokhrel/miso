@@ -57,6 +57,48 @@ test('paired rigs fit the canvas, share one cottage and restore the original on 
   }
 });
 
+test('buddy can nap during a primary gesture, intercept alone and peek on return', () => {
+  const scene = new Scene();
+  const model = createPetModel('cat');
+  const buddy = createBuddy(scene, model, 'cat', 'dog');
+  try {
+    const right = scene.children[1]!;
+    for (let i = 0; i < 110; i++) buddy.pose({ ...idle, activity: 'groom' }, i / 10, 0.1, 1.67, false);
+    assert.equal(right.getObjectByName('sleep')!.visible, true);
+    buddy.pose({ ...idle, activity: 'intercept', mood: 'playing' }, 11, 0.1, 1.67, false);
+    assert.equal(right.getObjectByName('ball')!.visible, true);
+    assert.equal(model.root.getObjectByName('ball')!.visible, false);
+    assert.equal(scene.getObjectByName('shared-ball')!.visible, false);
+    buddy.pose({ ...idle, activity: 'welcome' }, 12, 0.1, 1.67, false);
+    assert.ok(right.position.z < 0);
+    buddy.pose({ ...idle, activity: 'welcome' }, 14, 0.1, 1.67, false);
+    assert.equal(right.position.z, 0);
+    buddy.pose({ ...idle, quiet: true }, 29, 0.1, 1.67, false);
+    assert.equal(scene.getObjectByName('shared-ball')!.visible, false);
+  } finally { buddy.dispose(); model.dispose(); }
+});
+
+test('both pets track a single shared toy and return to their own poses after play', () => {
+  const scene = new Scene();
+  const model = createPetModel('dog');
+  const buddy = createBuddy(scene, model, 'dog', 'octopus');
+  try {
+    const ball = scene.getObjectByName('shared-ball')!;
+    const play = { ...idle, mood: 'playing' as const };
+    buddy.pose(play, 0.58, 0.1, 1.67, false);
+    assert.ok(ball.visible && ball.position.x > 0.4);
+    assert.equal(scene.getObjectsByProperty('name', 'ball').filter(node => node.visible).length, 0);
+    buddy.pose(play, 1.75, 0.1, 1.67, false);
+    assert.ok(ball.position.x < -0.4);
+    buddy.pose(idle, 29, 0.1, 1.67, false);
+    assert.ok(ball.visible);
+    buddy.pose(idle, 29, 0.1, 1.67, true);
+    assert.equal(ball.visible, false);
+    buddy.pose({ ...idle, reducedMotion: true }, 29, 0.1, 1.67, false);
+    assert.equal(ball.visible, false);
+  } finally { buddy.dispose(); model.dispose(); }
+});
+
 test('a chosen pair takes turns hopping and stops for care or reduced motion', () => {
   const scene = new Scene();
   const model = createPetModel('cat');

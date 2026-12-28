@@ -16,9 +16,10 @@ test('state saves serialize atomically and round-trip', async () => {
     const pet = createPet(1000);
     await Promise.all([
       store.save({ version: 1, pet, settings: DEFAULT_SETTINGS }),
-      store.save({ version: 1, pet, settings: { ...DEFAULT_SETTINGS, launchAtLogin: false } }),
+      store.save({ version: 1, pet: { ...pet, keepsBall: true }, settings: { ...DEFAULT_SETTINGS, launchAtLogin: false } }),
     ]);
     assert.equal((await store.load()).state?.settings.launchAtLogin, false);
+    assert.equal((await store.load()).state?.pet.keepsBall, true);
     assert.equal(JSON.parse(await readFile(path.join(directory, 'state.json'), 'utf8')).version, 1);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

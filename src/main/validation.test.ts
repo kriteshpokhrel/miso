@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/contracts.js';
-import { validateCare, validateIpcSender, validatePreview, validateSettings } from './validation.js';
+import { validateCare, validateIpcSender, validatePet, validatePreview, validateSettings } from './validation.js';
+import { createPet } from '../domain/pet.js';
+
+test('old pets have no porch toy and saved toys cannot contain arbitrary data', () => {
+  const pet = createPet(0);
+  assert.equal(validatePet(pet).keepsBall, undefined);
+  assert.throws(() => validatePet({ ...pet, keepsBall: 'yes' }), /toy/);
+});
 
 test('care previews accept only named choices or reset; older settings hide labels until focus', () => {
   assert.equal(validatePreview('more'), 'more');

@@ -49,7 +49,11 @@ export function createPetScene(canvas: HTMLCanvasElement, onError: (message: str
       const target = reduced() ? null : preview;
       const yawn = target?.choice === 'sleep' && state.pet.mood !== 'sleeping';
       const pose: CharacterPose = {
-        activity: reduced() || state.careMenuOpen || movement.state !== 'idle' ? null : state.activity ?? null,
+        activity: reduced() || state.careMenuOpen || state.focusUntil ||
+          (movement.state !== 'idle' && !(movement.state === 'walking' && state.activity === 'retrieve')) ? null : state.activity ?? null,
+        keepsBall: state.pet.keepsBall === true,
+        personality: state.settings.personality,
+        quiet: Boolean(state.focusUntil),
         mood: yawn ? 'yawning' : state.pet.mood, moving: movement.state === 'walking', speaking: Boolean(state.comment),
         reducedMotion: reduced(), attention: target?.attention ?? (state.careMenuOpen ? { x: 0, y: 0, nearby: false } : attention), motion: movement,
         ...(target && { preview: { choice: target.choice, strength: 1 - Math.exp(-(time - previewStart) / 95) } }),

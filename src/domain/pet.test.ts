@@ -58,6 +58,7 @@ test('idle poses never interrupt care, travel, sleep or home', () => {
   assert.equal(yawn.mood, 'yawning');
   assert.equal(tick(yawn, yawn.reactionUntil).mood, 'idle');
   assert.equal(idleActivity(pet, 1000, false, 0.8)!.mood, 'relaxing');
+  assert.ok(idleActivity({ ...pet, mood: 'hungry', hunger: 80 }, 1000, false, 0.8));
   assert.equal(idleActivity(pet, 1000, true, 0.1), null);
   assert.equal(idleActivity(care(pet, 'feed', 1000), 1000, false, 0.1), null);
   assert.equal(idleActivity(setSleeping(pet, true, 1000), 1000, false, 0.1), null);

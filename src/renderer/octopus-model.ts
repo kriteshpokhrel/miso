@@ -29,7 +29,7 @@ export function createOctopusModel(): PetModel {
     });
     return { angle, points, skin, cups, index };
   });
-  const idlePose = createIdlePose();
+  const idlePose = createIdlePose(kit.flutter);
   let cycle = 0;
   function pose(state: CharacterPose, elapsed: number, delta = 1 / 30): void {
     const frame = kit.update(state, elapsed, delta);
@@ -86,6 +86,11 @@ export function createOctopusModel(): PetModel {
           if (frame.typing) z = Math.min(z, 0.91);
           y += ((frame.typing ? 0.2 + Math.sin(time * 13 + arm.index) * 0.035
             : frame.eating ? 0.23 + Math.sin(time * 5) * 0.025 : 0.35 + Math.sin(time * 3 + arm.index) * 0.12) - y) * reach;
+        }
+        if (front && state.prop === 'catch') {
+          const side = arm.index === 0 ? 1 : -1;
+          x += (side * 0.43 - x) * outer;
+          y += (0.32 + side * 0.15 * Math.sin((state.sceneTime ?? 0) * 4) - y) * outer;
         }
         arm.points[index]!.set(x, y, z);
       }

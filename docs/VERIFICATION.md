@@ -1,5 +1,32 @@
 # Prototype verification
 
+## Windows x64 local installer 1.0.7
+
+Built an unsigned NSIS installer with a packaging-only version override.
+The unpacked `Miso.exe --smoke-test` passed with isolated data. The session
+copy matched the installer hash. Installation and upgrade were not exercised.
+
+## Species stories and fetch endings - Windows development
+
+191 tests passed, including independent buddy naps, interruptions, recent
+scene selection, affectionate leaning, toy persistence and all four catches.
+Typecheck, build and Windows Electron smoke passed. Smoke exercised the dog's
+return to the throw origin on the native movement clock, and captured species
+stories, interception, welcome and the cottage. An earlier run failed at the
+Care Wheel settling check; the fixture now retries on observed focus loss.
+Physical pointer throws, sustained battery usage, macOS and packaged behavior
+remain unverified. The installed app was not changed.
+
+## Idle gestures, fetch and buddy play - Windows development
+
+185 tests passed, including flick arcs, diminishing rebounds, hunger, butterfly
+interruption, shared toys and paired spacing. Typecheck and build passed.
+Electron smoke passed on rerun, including cancellation, simulated blur, visible
+aiming without scrollbars, release, pursuit and catch. Inspected the rendered
+ball, butterfly and cat/panda rally. One earlier run stalled near the ledge
+fixture and another failed the manual-drop timing check. Physical mouse flicks,
+mixed-DPI displays, macOS and packaged behavior were not verified in this pass.
+
 ## Window lookup and buddy selection — Windows local 1.0.5
 
 182 tests passed, including empty frames, a missing foreground process,
